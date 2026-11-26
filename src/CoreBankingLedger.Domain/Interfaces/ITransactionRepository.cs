@@ -1,4 +1,4 @@
-namespace CoreBankingLedger.Domain.Interfaces;
+namespace CoreBankingLedger.Domain;
 
 public interface ITransactionRepository
 {
