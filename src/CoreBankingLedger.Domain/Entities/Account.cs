@@ -10,7 +10,7 @@ public class Account : BaseEntity
     public string AccountNumber { get; private set; } = string.Empty;
     public Currency Currency { get; private set; }
     public decimal CurrentBalance { get; private set; }
-    public byte[] RowVersion { get; private set; } = Array.Empty<byte>();
+    public uint Version { get; private set; }
     public bool IsActive { get; private set; }
     private readonly List<LedgerEntry> _ledgerEntries = new();
     public IReadOnlyCollection<LedgerEntry> LedgerEntries => _ledgerEntries.AsReadOnly();
