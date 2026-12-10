@@ -1,8 +1,13 @@
-namespace CoreBankingLedger.Domain;
+using CoreBankingLedger.Domain.Entities;
+
+namespace CoreBankingLedger.Domain.Interfaces;
 
 public interface IAccountRepository
 {
-    Task<Entities.Account> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
-    Task<Entities.Account> GetByAccountNumberAsync(string accountNumber, CancellationToken cancellationToken = default);
-    void Update(Entities.Account account);
+    Task<Account?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<Account?> GetByAccountNumberAsync(string accountNumber, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Account>> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<bool> ExistsByAccountNumberAsync(string accountNumber, CancellationToken cancellationToken = default);
+    void Add(Account account);
+    void Update(Account account);
 }
