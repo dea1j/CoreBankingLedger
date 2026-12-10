@@ -12,9 +12,8 @@ public class AccountConfiguration : IEntityTypeConfiguration<Account>
 
         builder.HasKey(a => a.Id);
         
-        builder.Property(a => a.RowVersion)
-            .IsRowVersion()
-            .IsConcurrencyToken();
+        builder.Property(a => a.Version)
+            .IsRowVersion();
         
         builder.Property(a => a.UserId)
             .IsRequired();
