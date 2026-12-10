@@ -2,6 +2,7 @@ using System.Reflection;
 using CoreBankingLedger.Domain.Entities;
 using CoreBankingLedger.Domain.Enums;
 using CoreBankingLedger.Domain.Interfaces;
+using CoreBankingLedger.Domain.Services;
 using FluentAssertions;
 using Moq;
 
@@ -61,6 +62,13 @@ public class RepositoryContractTests
         AssertTaskReturnType(getByUserId, typeof(IReadOnlyList<Account>), NullabilityState.NotNull);
         AssertParameters(getByUserId,
             ("userId", typeof(Guid), false, null),
+            ("cancellationToken", typeof(CancellationToken), true, null));
+
+        var getSystemAccount = GetRequiredMethod(type, nameof(IAccountRepository.GetSystemAccountAsync));
+        AssertTaskReturnType(getSystemAccount, typeof(Account), NullabilityState.Nullable);
+        AssertParameters(getSystemAccount,
+            ("accountType", typeof(AccountType), false, null),
+            ("currency", typeof(Currency), false, null),
             ("cancellationToken", typeof(CancellationToken), true, null));
 
         var existsByAccountNumber = GetRequiredMethod(type, nameof(IAccountRepository.ExistsByAccountNumberAsync));
@@ -170,6 +178,7 @@ public class RepositoryContractTests
         var mock = new Mock<IAccountRepository>();
         var userId = Guid.NewGuid();
         var account = Account.Create(userId, "ACC-10001", Currency.USD);
+        var settlementAccount = Account.CreateSystemAccount("SYS-SETTLE-USD", Currency.USD, AccountType.SystemSettlement);
 
         mock.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Account?)null);
@@ -179,6 +188,10 @@ public class RepositoryContractTests
             .ReturnsAsync(account);
         mock.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Account> { account });
+        mock.Setup(r => r.GetSystemAccountAsync(AccountType.SystemSettlement, Currency.USD, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(settlementAccount);
+        mock.Setup(r => r.GetSystemAccountAsync(AccountType.FeeRevenue, Currency.EUR, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Account?)null);
         mock.Setup(r => r.ExistsByAccountNumberAsync(account.AccountNumber, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
@@ -188,6 +201,8 @@ public class RepositoryContractTests
         (await repository.GetByAccountNumberAsync("MISSING")).Should().BeNull();
         (await repository.GetByAccountNumberAsync(account.AccountNumber)).Should().BeSameAs(account);
         (await repository.GetByUserIdAsync(userId)).Should().ContainSingle().Which.Should().BeSameAs(account);
+        (await repository.GetSystemAccountAsync(AccountType.SystemSettlement, Currency.USD)).Should().BeSameAs(settlementAccount);
+        (await repository.GetSystemAccountAsync(AccountType.FeeRevenue, Currency.EUR)).Should().BeNull();
         (await repository.ExistsByAccountNumberAsync(account.AccountNumber)).Should().BeTrue();
 
         repository.Add(account);
@@ -228,13 +243,13 @@ public class RepositoryContractTests
     {
         var mock = new Mock<ILedgerEntryRepository>();
         var account = Account.Create(Guid.NewGuid(), "ACC-20001", Currency.EUR);
-        var transaction = Transaction.CreateDeposit("TX-REF-002", 100.00m, Currency.EUR);
-        account.Credit(100.00m);
-        transaction.AddCreditEntry(account, 100.00m, account.CurrentBalance);
-        var entries = transaction.LedgerEntries.ToList();
+        var settlementAccount = Account.CreateSystemAccount("SYS-SETTLE-EUR", Currency.EUR, AccountType.SystemSettlement);
+        var transaction = LedgerPostingService.PostDeposit("TX-REF-002", account, settlementAccount, 100.00m);
+        var transactionEntries = transaction.LedgerEntries.ToList();
+        var accountEntries = account.LedgerEntries.ToList();
 
         mock.Setup(r => r.GetByTransactionIdAsync(transaction.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(entries);
+            .ReturnsAsync(transactionEntries);
         mock.Setup(r => r.GetByAccountIdAsync(
                 account.Id,
                 It.IsAny<DateTime?>(),
@@ -242,7 +257,7 @@ public class RepositoryContractTests
                 It.IsAny<long?>(),
                 It.IsAny<int>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(entries);
+            .ReturnsAsync(accountEntries);
 
         var repository = mock.Object;
 
@@ -255,7 +270,7 @@ public class RepositoryContractTests
             afterSequenceNumber: 10L,
             pageSize: 25);
 
-        byTransaction.Should().HaveCount(1);
+        byTransaction.Should().HaveCount(2);
         defaultStatement.Should().HaveCount(1);
         filteredStatement.Should().HaveCount(1);
 
