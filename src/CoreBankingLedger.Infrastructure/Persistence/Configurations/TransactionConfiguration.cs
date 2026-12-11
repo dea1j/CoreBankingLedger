@@ -8,7 +8,10 @@ public class TransactionConfiguration : IEntityTypeConfiguration<Transaction>
 {
     public void Configure(EntityTypeBuilder<Transaction> builder)
     {
-        builder.ToTable("Transactions");
+        builder.ToTable("Transactions", t =>
+            t.HasCheckConstraint(
+                "CK_Transactions_Amount_Positive",
+                "\"Amount\" > 0"));
 
         builder.HasKey(t => t.Id);
 
@@ -49,6 +52,9 @@ public class TransactionConfiguration : IEntityTypeConfiguration<Transaction>
         builder.HasIndex(t => t.ProcessedAtUtc);
 
         builder.HasIndex(t => new { t.Type, t.ProcessedAtUtc });
+
+        builder.Navigation(t => t.LedgerEntries)
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
 
         builder.HasMany(t => t.LedgerEntries)
             .WithOne(l => l.Transaction)
