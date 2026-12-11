@@ -64,6 +64,12 @@ public class RepositoryContractTests
             ("userId", typeof(Guid), false, null),
             ("cancellationToken", typeof(CancellationToken), true, null));
 
+        var getByIdsOrdered = GetRequiredMethod(type, nameof(IAccountRepository.GetByIdsOrderedAsync));
+        AssertTaskReturnType(getByIdsOrdered, typeof(IReadOnlyList<Account>), NullabilityState.NotNull);
+        AssertParameters(getByIdsOrdered,
+            ("ids", typeof(IEnumerable<Guid>), false, null),
+            ("cancellationToken", typeof(CancellationToken), true, null));
+
         var getSystemAccount = GetRequiredMethod(type, nameof(IAccountRepository.GetSystemAccountAsync));
         AssertTaskReturnType(getSystemAccount, typeof(Account), NullabilityState.Nullable);
         AssertParameters(getSystemAccount,
@@ -188,6 +194,8 @@ public class RepositoryContractTests
             .ReturnsAsync(account);
         mock.Setup(r => r.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Account> { account });
+        mock.Setup(r => r.GetByIdsOrderedAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<Account> { account, settlementAccount }.OrderBy(a => a.Id).ToList());
         mock.Setup(r => r.GetSystemAccountAsync(AccountType.SystemSettlement, Currency.USD, It.IsAny<CancellationToken>()))
             .ReturnsAsync(settlementAccount);
         mock.Setup(r => r.GetSystemAccountAsync(AccountType.FeeRevenue, Currency.EUR, It.IsAny<CancellationToken>()))
@@ -201,6 +209,8 @@ public class RepositoryContractTests
         (await repository.GetByAccountNumberAsync("MISSING")).Should().BeNull();
         (await repository.GetByAccountNumberAsync(account.AccountNumber)).Should().BeSameAs(account);
         (await repository.GetByUserIdAsync(userId)).Should().ContainSingle().Which.Should().BeSameAs(account);
+        (await repository.GetByIdsOrderedAsync([settlementAccount.Id, account.Id])).Should().HaveCount(2)
+            .And.BeInAscendingOrder(a => a.Id);
         (await repository.GetSystemAccountAsync(AccountType.SystemSettlement, Currency.USD)).Should().BeSameAs(settlementAccount);
         (await repository.GetSystemAccountAsync(AccountType.FeeRevenue, Currency.EUR)).Should().BeNull();
         (await repository.ExistsByAccountNumberAsync(account.AccountNumber)).Should().BeTrue();
