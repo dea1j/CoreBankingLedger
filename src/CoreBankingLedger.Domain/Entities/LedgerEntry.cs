@@ -2,7 +2,7 @@ using CoreBankingLedger.Domain.Entities.Base;
 
 namespace CoreBankingLedger.Domain.Entities;
 
-public class LedgerEntry : BaseEntity
+public class LedgerEntry : ImmutableEntity
 {
     public Guid TransactionId { get; private set; }
     public Guid AccountId { get; private set; }
@@ -11,20 +11,23 @@ public class LedgerEntry : BaseEntity
     public long SequenceNumber { get; private set; }
     public Transaction Transaction { get; private set; } = null!;
     public Account Account { get; private set; } = null!;
-    
+
     private LedgerEntry() { }
-    
+
     internal static LedgerEntry Create(
-        Transaction transaction, 
-        Account account, 
-        decimal amount, 
+        Transaction transaction,
+        Account account,
+        decimal amount,
         decimal balanceAfter)
     {
         if (transaction == null)
             throw new ArgumentNullException(nameof(transaction));
-        
+
         if (account == null)
             throw new ArgumentNullException(nameof(account));
+
+        if (amount == 0)
+            throw new ArgumentException("Ledger entry amount cannot be zero.", nameof(amount));
 
         var entry = new LedgerEntry
         {

@@ -1,5 +1,6 @@
 using CoreBankingLedger.Domain.Entities.Base;
 using CoreBankingLedger.Domain.Enums;
+using CoreBankingLedger.Domain.Exceptions;
 
 namespace CoreBankingLedger.Domain.Entities;
 
@@ -81,23 +82,43 @@ public class Transaction : BaseEntity
         };
     }
 
-    public void AddDebitEntry(Account account, decimal amount, decimal balanceAfter)
+    internal void ApplyDebit(Account account, decimal amount)
     {
+        ArgumentNullException.ThrowIfNull(account);
+
         if (amount <= 0)
             throw new ArgumentException("Debit amount must be positive.", nameof(amount));
 
-        // The minus sign (-) is applied here before sending to the LedgerEntry factory
-        var entry = LedgerEntry.Create(this, account, -amount, balanceAfter);
+        if (account.Currency != Currency)
+            throw new CurrencyMismatchException(Currency, account.Currency);
+
+        account.Debit(amount);
+
+        var entry = LedgerEntry.Create(this, account, -amount, account.CurrentBalance);
         _ledgerEntries.Add(entry);
     }
 
-    public void AddCreditEntry(Account account, decimal amount, decimal balanceAfter)
+    internal void ApplyCredit(Account account, decimal amount)
     {
+        ArgumentNullException.ThrowIfNull(account);
+
         if (amount <= 0)
             throw new ArgumentException("Credit amount must be positive.", nameof(amount));
 
-        var entry = LedgerEntry.Create(this, account, amount, balanceAfter);
+        if (account.Currency != Currency)
+            throw new CurrencyMismatchException(Currency, account.Currency);
+
+        account.Credit(amount);
+
+        var entry = LedgerEntry.Create(this, account, amount, account.CurrentBalance);
         _ledgerEntries.Add(entry);
+    }
+
+    public void EnsureBalanced()
+    {
+        var netAmount = _ledgerEntries.Sum(e => e.Amount);
+        if (_ledgerEntries.Count < 2 || netAmount != 0m)
+            throw new UnbalancedTransactionException(Id, netAmount, _ledgerEntries.Count);
     }
 
     private static void ValidateTransactionCreation(string reference, decimal amount)
