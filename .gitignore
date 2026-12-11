@@ -48,10 +48,8 @@ artifacts/
 *.sqlite
 *.sqlite3
 
-## EF Core snapshot backups (auto-generated, keep the main one)
-## NOTE: Keep Migrations/ folder and ModelSnapshot.cs — they SHOULD be committed.
-## Only ignore the backups and designer files.
-**/Migrations/*Designer.cs
+## EF Core migrations — keep Migrations/, *Designer.cs, and ModelSnapshot.cs committed
+## (Designer.cs holds [DbContext] and [Migration] attributes required for migration discovery).
 
 ## Database seed data exports (local only)
 **/SeedData/*.json
