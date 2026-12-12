@@ -1,12 +1,16 @@
 using CoreBankingLedger.Application.Common.Behaviors;
+using CoreBankingLedger.Application.Common.Interfaces;
 using CoreBankingLedger.Application.Common.Messaging;
 using CoreBankingLedger.Application.Common.Results;
 using CoreBankingLedger.Application.Common.Validation;
+using CoreBankingLedger.Application.Features.Accounts;
 using CoreBankingLedger.Domain.Enums;
+using CoreBankingLedger.Domain.Interfaces;
 using FluentAssertions;
 using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 
 namespace CoreBankingLedger.Application.Tests;
 
@@ -23,17 +27,23 @@ public class DependencyInjectionTests
     }
 
     [Fact]
-    public void AddApplication_ShouldRegisterMediatRAndValidationPipelineBehaviorWithStrictValidation()
+    public void AddApplication_ShouldRegisterMediatRValidationBehaviorAndAccountNumberGeneratorWithStrictValidation()
     {
         var services = new ServiceCollection();
 
         var returned = services.AddApplication();
+        AddInfrastructureMocks(services);
 
         returned.Should().BeSameAs(services);
 
         services.Should().Contain(d =>
             d.ServiceType == typeof(IPipelineBehavior<,>)
             && d.ImplementationType == typeof(ValidationBehavior<,>));
+
+        services.Should().Contain(d =>
+            d.ServiceType == typeof(IAccountNumberGenerator)
+            && d.ImplementationType == typeof(AccountNumberGenerator)
+            && d.Lifetime == ServiceLifetime.Singleton);
 
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions
         {
@@ -46,10 +56,12 @@ public class DependencyInjectionTests
 
         var sender = sp.GetRequiredService<ISender>();
         var mediator = sp.GetRequiredService<IMediator>();
+        var generator = sp.GetRequiredService<IAccountNumberGenerator>();
         var behaviors = sp.GetServices<IPipelineBehavior<SampleCreateEntryCommand, Result<Guid>>>().ToList();
 
         sender.Should().NotBeNull();
         mediator.Should().NotBeNull();
+        generator.Should().BeOfType<AccountNumberGenerator>();
         behaviors.Should().ContainSingle(b => b is ValidationBehavior<SampleCreateEntryCommand, Result<Guid>>);
     }
 
@@ -143,12 +155,19 @@ public class DependencyInjectionTests
     {
         var services = new ServiceCollection();
         services.AddApplication();
+        AddInfrastructureMocks(services);
         services.AddSingleton(tracker);
 
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(DependencyInjectionTests).Assembly));
         services.AddValidatorsFromAssembly(typeof(DependencyInjectionTests).Assembly, includeInternalTypes: true);
 
         return services;
+    }
+
+    private static void AddInfrastructureMocks(IServiceCollection services)
+    {
+        services.AddScoped(_ => Mock.Of<IAccountRepository>());
+        services.AddScoped(_ => Mock.Of<IUnitOfWork>());
     }
 
     private sealed class HandlerInvocationTracker
