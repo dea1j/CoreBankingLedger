@@ -1,4 +1,6 @@
 using CoreBankingLedger.Application.Common.Behaviors;
+using CoreBankingLedger.Application.Common.Interfaces;
+using CoreBankingLedger.Application.Features.Accounts;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -19,6 +21,7 @@ public static class DependencyInjection
         });
 
         services.AddValidatorsFromAssembly(assembly, includeInternalTypes: true);
+        services.AddSingleton<IAccountNumberGenerator, AccountNumberGenerator>();
 
         return services;
     }
