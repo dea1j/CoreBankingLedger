@@ -90,6 +90,7 @@ public sealed class UnitOfWork : IUnitOfWork, IAsyncDisposable, IDisposable
         {
             _currentTransaction = null;
             await transaction.DisposeAsync();
+            _dbContext.ChangeTracker.Clear();
         }
     }
 

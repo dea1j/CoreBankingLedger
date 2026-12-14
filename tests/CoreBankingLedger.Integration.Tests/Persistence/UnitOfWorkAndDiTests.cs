@@ -2,6 +2,7 @@ using CoreBankingLedger.Domain.Entities;
 using CoreBankingLedger.Domain.Enums;
 using CoreBankingLedger.Domain.Exceptions;
 using CoreBankingLedger.Domain.Interfaces;
+using CoreBankingLedger.Domain.Services;
 using CoreBankingLedger.Infrastructure;
 using CoreBankingLedger.Infrastructure.Persistence;
 using CoreBankingLedger.Infrastructure.Persistence.Repositories;
@@ -448,6 +449,131 @@ public class UnitOfWorkAndDiTests
         await unitOfWork.RollbackTransactionAsync();
     }
 
+    [Fact]
+    public async Task ExecuteInTransactionAsync_WhenRolledBackAfterConcurrencyException_ShouldClearChangeTrackerForFreshRetry()
+    {
+        var sourceAccount = Account.Create(Guid.NewGuid(), "ACC-RETRY-SRC-001", Currency.USD);
+        sourceAccount.Credit(500.00m);
+        var destinationAccount = Account.Create(Guid.NewGuid(), "ACC-RETRY-DST-001", Currency.USD);
+        destinationAccount.Credit(100.00m);
+
+        var dbName = $"{nameof(ExecuteInTransactionAsync_WhenRolledBackAfterConcurrencyException_ShouldClearChangeTrackerForFreshRetry)}_{Guid.NewGuid():N}";
+        var plainOptions = new DbContextOptionsBuilder<BankingDbContext>()
+            .UseInMemoryDatabase(dbName)
+            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+            .Options;
+
+        await using (var seedContext = new BankingDbContext(plainOptions))
+        {
+            seedContext.Accounts.AddRange(sourceAccount, destinationAccount);
+            await seedContext.SaveChangesAsync();
+        }
+
+        // Fail the first SaveChangesAsync with DbUpdateConcurrencyException before InMemory writes any rows,
+        // faithfully modeling an atomic database rollback on PostgreSQL xmin mismatch.
+        var failFirstSave = new ThrowOnceOnSaveInterceptor(
+            () => new DbUpdateConcurrencyException("Simulated optimistic concurrency conflict on attempt 1."));
+        var retryOptions = new DbContextOptionsBuilder<BankingDbContext>()
+            .UseInMemoryDatabase(dbName)
+            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+            .AddInterceptors(failFirstSave)
+            .Options;
+
+        Guid failedTxId = Guid.Empty;
+        Guid retryTxId;
+
+        await using (var context = new BankingDbContext(retryOptions))
+        await using (var unitOfWork = new UnitOfWork(context))
+        {
+            var accountRepo = new AccountRepository(context);
+            var transactionRepo = new TransactionRepository(context);
+
+            // Attempt 1: load accounts, mutate balances, add uncommitted transaction, and fail with concurrency conflict.
+            var firstAttempt = async () => await unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                var accounts = await accountRepo.GetByIdsOrderedAsync([sourceAccount.Id, destinationAccount.Id], ct);
+                var loadedSource = accounts.Single(a => a.Id == sourceAccount.Id);
+                var loadedDest = accounts.Single(a => a.Id == destinationAccount.Id);
+
+                var failedTx = LedgerPostingService.PostTransfer(
+                    "TXN-RETRY-CLEAR-001",
+                    loadedSource,
+                    loadedDest,
+                    75.00m);
+                failedTxId = failedTx.Id;
+
+                transactionRepo.Add(failedTx);
+                foreach (var account in accounts)
+                {
+                    accountRepo.Update(account);
+                }
+
+                // Simulate a concurrent writer modifying the source account in the database.
+                await using (var concurrentContext = new BankingDbContext(plainOptions))
+                {
+                    var concurrentSource = await concurrentContext.Accounts.SingleAsync(a => a.Id == sourceAccount.Id, ct);
+                    concurrentSource.Credit(250.00m);
+                    await concurrentContext.SaveChangesAsync(ct);
+                }
+
+                await unitOfWork.SaveChangesAsync(ct);
+                return failedTx.Id;
+            });
+
+            await firstAttempt.Should().ThrowAsync<ConcurrencyException>();
+
+            // Rollback must have purged all stale/mutated Accounts and uncommitted Transaction/LedgerEntries.
+            context.ChangeTracker.Entries().Should().BeEmpty();
+
+            // Attempt 2 on the same DbContext/UnitOfWork must reload fresh state from the database
+            // and must NOT persist the discarded transaction from attempt 1.
+            retryTxId = await unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                var accounts = await accountRepo.GetByIdsOrderedAsync([sourceAccount.Id, destinationAccount.Id], ct);
+                var freshSource = accounts.Single(a => a.Id == sourceAccount.Id);
+                var freshDest = accounts.Single(a => a.Id == destinationAccount.Id);
+
+                freshSource.CurrentBalance.Should().Be(750.00m);
+                freshDest.CurrentBalance.Should().Be(100.00m);
+
+                var retryTx = LedgerPostingService.PostTransfer(
+                    "TXN-RETRY-CLEAR-001",
+                    freshSource,
+                    freshDest,
+                    75.00m);
+
+                transactionRepo.Add(retryTx);
+                foreach (var account in accounts)
+                {
+                    accountRepo.Update(account);
+                }
+
+                await unitOfWork.SaveChangesAsync(ct);
+                return retryTx.Id;
+            });
+
+            retryTxId.Should().NotBeEmpty();
+            retryTxId.Should().NotBe(failedTxId);
+        }
+
+        await using var verifyContext = new BankingDbContext(plainOptions);
+        var persistedTransactions = await verifyContext.Transactions
+            .AsNoTracking()
+            .Include(t => t.LedgerEntries)
+            .Where(t => t.Reference == "TXN-RETRY-CLEAR-001")
+            .ToListAsync();
+
+        persistedTransactions.Should().ContainSingle();
+        persistedTransactions[0].Id.Should().Be(retryTxId);
+        persistedTransactions[0].LedgerEntries.Should().HaveCount(2);
+        persistedTransactions[0].LedgerEntries.Sum(e => e.Amount).Should().Be(0m);
+
+        var finalSource = await verifyContext.Accounts.AsNoTracking().SingleAsync(a => a.Id == sourceAccount.Id);
+        var finalDest = await verifyContext.Accounts.AsNoTracking().SingleAsync(a => a.Id == destinationAccount.Id);
+        finalSource.CurrentBalance.Should().Be(675.00m);
+        finalDest.CurrentBalance.Should().Be(175.00m);
+    }
+
     #endregion
 
     #region DependencyInjection Tests
@@ -636,6 +762,31 @@ public class UnitOfWorkAndDiTests
             CancellationToken cancellationToken = default)
         {
             throw _exception;
+        }
+    }
+
+    private sealed class ThrowOnceOnSaveInterceptor : SaveChangesInterceptor
+    {
+        private readonly Func<Exception> _exceptionFactory;
+        private bool _hasThrown;
+
+        public ThrowOnceOnSaveInterceptor(Func<Exception> exceptionFactory)
+        {
+            _exceptionFactory = exceptionFactory;
+        }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_hasThrown)
+            {
+                _hasThrown = true;
+                throw _exceptionFactory();
+            }
+
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
     }
 }
