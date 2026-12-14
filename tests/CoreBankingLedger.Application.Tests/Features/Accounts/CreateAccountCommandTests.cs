@@ -397,6 +397,7 @@ public class CreateAccountCommandTests
         var services = new ServiceCollection();
         services.AddApplication();
         services.AddScoped(_ => _accountRepositoryMock.Object);
+        services.AddScoped(_ => Mock.Of<ITransactionRepository>());
         services.AddScoped(_ => _unitOfWorkMock.Object);
 
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions
@@ -432,6 +433,7 @@ public class CreateAccountCommandTests
         var services = new ServiceCollection();
         services.AddApplication();
         services.AddScoped(_ => _accountRepositoryMock.Object);
+        services.AddScoped(_ => Mock.Of<ITransactionRepository>());
         services.AddScoped(_ => _unitOfWorkMock.Object);
 
         _accountRepositoryMock
