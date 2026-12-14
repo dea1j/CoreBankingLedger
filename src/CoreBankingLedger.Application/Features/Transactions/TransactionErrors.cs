@@ -38,6 +38,11 @@ public static class TransactionErrors
                 CultureInfo.InvariantCulture,
                 $"Account '{accountId}' has insufficient funds. Requested: {requestedAmount:0.00}, Available: {availableBalance:0.00}."));
 
+    public static Error SameAccountTransfer(Guid accountId) =>
+        Error.BusinessRule(
+            "Transaction.SameAccountTransfer",
+            $"Cannot transfer funds from account '{accountId}' to the same account.");
+
     public static Error IdempotencyConflict(string reference) =>
         Error.Conflict(
             "Transaction.IdempotencyConflict",
