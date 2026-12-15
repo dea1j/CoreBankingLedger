@@ -1,5 +1,6 @@
 services:
   postgres:
+    container_name: corebanking-postgres
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -7,7 +8,7 @@ services:
       - POSTGRES_USER
       - POSTGRES_PASSWORD
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - corebanking_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -16,6 +17,23 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  api:
+    container_name: corebanking-api
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${API_PORT:-5187}:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      - Database__AutoMigrateAndSeed=${Database__AutoMigrateAndSeed:-true}
+      - DisableHttpsRedirection=true
+      - ConnectionStrings__DefaultConnection
 
 volumes:
   corebanking_pgdata:
