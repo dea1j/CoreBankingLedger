@@ -7,6 +7,14 @@
 @transferReference = TRF-2026-0001
 @withdrawalReference = WDR-2026-0001
 
+### Liveness probe (process health)
+GET {{CoreBankingLedger.API_HostAddress}}/health/live
+Accept: application/json
+
+### Readiness probe (PostgreSQL connectivity)
+GET {{CoreBankingLedger.API_HostAddress}}/health/ready
+Accept: application/json
+
 ### Create primary USD account
 POST {{CoreBankingLedger.API_HostAddress}}/api/v1/accounts
 Content-Type: application/json

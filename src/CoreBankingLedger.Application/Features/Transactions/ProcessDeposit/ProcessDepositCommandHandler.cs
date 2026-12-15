@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using CoreBankingLedger.Application.Common.Messaging;
 using CoreBankingLedger.Application.Common.Results;
+using CoreBankingLedger.Application.Common.Telemetry;
 using CoreBankingLedger.Domain.Entities;
 using CoreBankingLedger.Domain.Enums;
 using CoreBankingLedger.Domain.Exceptions;
@@ -13,11 +15,13 @@ public sealed class ProcessDepositCommandHandler : ICommandHandler<ProcessDeposi
     private readonly IAccountRepository _accountRepository;
     private readonly ITransactionRepository _transactionRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ILedgerMetrics _ledgerMetrics;
 
     public ProcessDepositCommandHandler(
         IAccountRepository accountRepository,
         ITransactionRepository transactionRepository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        ILedgerMetrics? ledgerMetrics = null)
     {
         ArgumentNullException.ThrowIfNull(accountRepository);
         ArgumentNullException.ThrowIfNull(transactionRepository);
@@ -26,6 +30,7 @@ public sealed class ProcessDepositCommandHandler : ICommandHandler<ProcessDeposi
         _accountRepository = accountRepository;
         _transactionRepository = transactionRepository;
         _unitOfWork = unitOfWork;
+        _ledgerMetrics = ledgerMetrics ?? NullLedgerMetrics.Instance;
     }
 
     public async Task<Result<TransactionDto>> Handle(
@@ -34,17 +39,27 @@ public sealed class ProcessDepositCommandHandler : ICommandHandler<ProcessDeposi
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        using var activity = _ledgerMetrics.StartActivity("ledger.deposit");
+        activity?.SetTag("transaction.type", LedgerMetrics.TransactionTypeDeposit);
+        activity?.SetTag("currency", request.Currency.ToString());
+
         var reference = request.Reference.Trim();
 
         var existingTransaction = await _transactionRepository.GetByReferenceAsync(reference, cancellationToken);
         if (existingTransaction is not null)
         {
-            return ResolveExistingDeposit(existingTransaction, request, reference);
+            var existingResult = ResolveExistingDeposit(existingTransaction, request, reference);
+            RecordDepositOutcome(
+                request.Currency,
+                existingResult.IsSuccess ? LedgerMetrics.OutcomeIdempotentReplay : LedgerMetrics.OutcomeFailed,
+                activity,
+                existingResult.IsFailure ? existingResult.Error.Code : null);
+            return existingResult;
         }
 
         try
         {
-            return await _unitOfWork.ExecuteInTransactionAsync<Result<TransactionDto>>(
+            var result = await _unitOfWork.ExecuteInTransactionAsync<Result<TransactionDto>>(
                 async ct =>
                 {
                     var customerAccount = await _accountRepository.GetByIdAsync(request.AccountId, ct);
@@ -118,20 +133,54 @@ public sealed class ProcessDepositCommandHandler : ICommandHandler<ProcessDeposi
                     return Result.Success(TransactionDto.FromEntity(transaction));
                 },
                 cancellationToken);
+
+            RecordDepositOutcome(
+                request.Currency,
+                result.IsSuccess ? LedgerMetrics.OutcomeSucceeded : LedgerMetrics.OutcomeFailed,
+                activity,
+                result.IsFailure ? result.Error.Code : null);
+
+            return result;
         }
         catch (ConcurrencyException ex)
         {
-            return TransactionErrors.ConcurrencyConflict(ex.EntityId);
+            _ledgerMetrics.RecordConcurrencyConflict(LedgerMetrics.OperationDeposit);
+            var conflictError = TransactionErrors.ConcurrencyConflict(ex.EntityId);
+            RecordDepositOutcome(request.Currency, LedgerMetrics.OutcomeFailed, activity, conflictError.Code);
+            return conflictError;
         }
         catch (DuplicateResourceException)
         {
             var racedExisting = await _transactionRepository.GetByReferenceAsync(reference, cancellationToken);
             if (racedExisting is not null)
             {
-                return ResolveExistingDeposit(racedExisting, request, reference);
+                var racedResult = ResolveExistingDeposit(racedExisting, request, reference);
+                RecordDepositOutcome(
+                    request.Currency,
+                    racedResult.IsSuccess ? LedgerMetrics.OutcomeIdempotentReplay : LedgerMetrics.OutcomeFailed,
+                    activity,
+                    racedResult.IsFailure ? racedResult.Error.Code : null);
+                return racedResult;
             }
 
-            return TransactionErrors.DuplicateReference(reference);
+            var duplicateError = TransactionErrors.DuplicateReference(reference);
+            RecordDepositOutcome(request.Currency, LedgerMetrics.OutcomeFailed, activity, duplicateError.Code);
+            return duplicateError;
+        }
+    }
+
+    private void RecordDepositOutcome(Currency currency, string outcome, Activity? activity, string? errorCode)
+    {
+        _ledgerMetrics.RecordTransaction(LedgerMetrics.TransactionTypeDeposit, currency, outcome);
+        activity?.SetTag("transaction.outcome", outcome);
+
+        if (outcome == LedgerMetrics.OutcomeFailed)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error, errorCode);
+        }
+        else
+        {
+            activity?.SetStatus(ActivityStatusCode.Ok);
         }
     }
 

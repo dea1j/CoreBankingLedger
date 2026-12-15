@@ -2,12 +2,15 @@ using System.Text.Json.Serialization;
 using CoreBankingLedger.API.Extensions;
 using CoreBankingLedger.API.Filters;
 using CoreBankingLedger.API.Middleware;
+using CoreBankingLedger.API.Observability;
 using CoreBankingLedger.Application;
 using CoreBankingLedger.Infrastructure;
 using CoreBankingLedger.Infrastructure.Persistence.Seeding;
 using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.AddObservability();
 
 // Add services to the container.
 builder.Services.AddApplication();
@@ -68,6 +71,8 @@ builder.Services.AddSwaggerGen(options =>
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
+app.UseObservability();
+
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
@@ -82,6 +87,7 @@ app.UseAuthorization();
 
 app.UseMiddleware<IdempotencyMiddleware>();
 
+app.MapHealthCheckEndpoints();
 app.MapControllers();
 
 app.Run();
