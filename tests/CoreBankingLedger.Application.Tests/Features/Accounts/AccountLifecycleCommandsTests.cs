@@ -344,6 +344,7 @@ public class AccountLifecycleCommandsTests
         services.AddApplication();
         services.AddScoped(_ => _accountRepositoryMock.Object);
         services.AddScoped(_ => Mock.Of<ITransactionRepository>());
+        services.AddScoped(_ => Mock.Of<ILedgerEntryRepository>());
         services.AddScoped(_ => _unitOfWorkMock.Object);
 
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions
@@ -385,6 +386,7 @@ public class AccountLifecycleCommandsTests
         services.AddApplication();
         services.AddScoped(_ => _accountRepositoryMock.Object);
         services.AddScoped(_ => Mock.Of<ITransactionRepository>());
+        services.AddScoped(_ => Mock.Of<ILedgerEntryRepository>());
         services.AddScoped(_ => _unitOfWorkMock.Object);
 
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions

@@ -242,6 +242,7 @@ public class GetAccountQueriesTests
         services.AddApplication();
         services.AddScoped(_ => _accountRepositoryMock.Object);
         services.AddScoped(_ => Mock.Of<ITransactionRepository>());
+        services.AddScoped(_ => Mock.Of<ILedgerEntryRepository>());
         services.AddScoped(_ => Mock.Of<IUnitOfWork>());
 
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions
@@ -291,6 +292,7 @@ public class GetAccountQueriesTests
         services.AddApplication();
         services.AddScoped(_ => _accountRepositoryMock.Object);
         services.AddScoped(_ => Mock.Of<ITransactionRepository>());
+        services.AddScoped(_ => Mock.Of<ILedgerEntryRepository>());
         services.AddScoped(_ => Mock.Of<IUnitOfWork>());
 
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions

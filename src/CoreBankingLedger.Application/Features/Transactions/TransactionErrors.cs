@@ -6,6 +6,16 @@ namespace CoreBankingLedger.Application.Features.Transactions;
 
 public static class TransactionErrors
 {
+    public static Error NotFoundById(Guid transactionId) =>
+        Error.NotFound(
+            "Transaction.NotFound",
+            $"Transaction with ID '{transactionId}' was not found.");
+
+    public static Error NotFoundByReference(string reference) =>
+        Error.NotFound(
+            "Transaction.NotFound",
+            $"Transaction with reference '{reference}' was not found.");
+
     public static Error AccountNotFound(Guid accountId) =>
         Error.NotFound(
             "Transaction.AccountNotFound",
