@@ -1,9 +1,33 @@
+using System.Text.Json.Serialization;
 using CoreBankingLedger.API.Extensions;
+using CoreBankingLedger.API.Filters;
 using CoreBankingLedger.API.Middleware;
+using CoreBankingLedger.Application;
+using CoreBankingLedger.Infrastructure;
+using CoreBankingLedger.Infrastructure.Persistence.Seeding;
+using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
+builder.Services.AddApplication();
+
+var defaultConnection = builder.Configuration.GetConnectionString("DefaultConnection");
+if (!string.IsNullOrWhiteSpace(defaultConnection))
+{
+    builder.Services.AddInfrastructure(defaultConnection);
+    builder.Services.AddScoped<SystemAccountSeeder>();
+}
+else
+{
+    // When DefaultConnection is not configured (e.g. test hosts that mock ISender or test middleware),
+    // Infrastructure repositories are intentionally not registered, so defer eager build-time handler validation.
+    builder.Host.UseDefaultServiceProvider((context, options) =>
+    {
+        options.ValidateScopes = context.HostingEnvironment.IsDevelopment();
+        options.ValidateOnBuild = false;
+    });
+}
 
 builder.Services.AddProblemDetails(options =>
 {
@@ -19,10 +43,27 @@ builder.Services.AddProblemDetails(options =>
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
-builder.Services.AddControllers();
-// Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
+builder.Services
+    .AddControllers(options =>
+    {
+        options.Filters.Add(new ProblemDetailsContentTypeFilter());
+    })
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    });
+
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "CoreBankingLedger API",
+        Version = "v1",
+        Description = "Double-entry core banking ledger REST API supporting account lifecycle management, "
+            + "atomic deposits, withdrawals, peer-to-peer transfers, statements, and idempotent transaction processing via the Idempotency-Key header."
+    });
+});
 
 var app = builder.Build();
 
