@@ -168,6 +168,7 @@ public class DependencyInjectionTests
     {
         services.AddScoped(_ => Mock.Of<IAccountRepository>());
         services.AddScoped(_ => Mock.Of<ITransactionRepository>());
+        services.AddScoped(_ => Mock.Of<ILedgerEntryRepository>());
         services.AddScoped(_ => Mock.Of<IUnitOfWork>());
     }
 
