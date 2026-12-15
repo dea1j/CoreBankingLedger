@@ -1,3 +1,4 @@
+using CoreBankingLedger.Application.Common.Interfaces;
 using CoreBankingLedger.Domain.Entities;
 using CoreBankingLedger.Domain.Enums;
 using CoreBankingLedger.Domain.Exceptions;
@@ -5,6 +6,7 @@ using CoreBankingLedger.Domain.Interfaces;
 using CoreBankingLedger.Domain.Services;
 using CoreBankingLedger.Infrastructure;
 using CoreBankingLedger.Infrastructure.Persistence;
+using CoreBankingLedger.Infrastructure.Persistence.Idempotency;
 using CoreBankingLedger.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -672,6 +674,11 @@ public class UnitOfWorkAndDiTests
             && d.Lifetime == ServiceLifetime.Scoped);
 
         services.Should().ContainSingle(d =>
+            d.ServiceType == typeof(IIdempotencyStore)
+            && d.ImplementationType == typeof(IdempotencyStore)
+            && d.Lifetime == ServiceLifetime.Scoped);
+
+        services.Should().ContainSingle(d =>
             d.ServiceType == typeof(BankingDbContext)
             && d.Lifetime == ServiceLifetime.Scoped);
 
@@ -692,6 +699,7 @@ public class UnitOfWorkAndDiTests
             var accountRepo = sp.GetRequiredService<IAccountRepository>();
             var transactionRepo = sp.GetRequiredService<ITransactionRepository>();
             var ledgerEntryRepo = sp.GetRequiredService<ILedgerEntryRepository>();
+            var idempotencyStore = sp.GetRequiredService<IIdempotencyStore>();
 
             dbContextScope1.Database.ProviderName.Should().Be("Npgsql.EntityFrameworkCore.PostgreSQL");
             var options = sp.GetRequiredService<DbContextOptions<BankingDbContext>>();
@@ -702,6 +710,7 @@ public class UnitOfWorkAndDiTests
             transactionRepo.Should().BeOfType<TransactionRepository>();
             ledgerEntryRepo.Should().BeOfType<LedgerEntryRepository>();
             uowScope1.Should().BeOfType<UnitOfWork>();
+            idempotencyStore.Should().BeOfType<IdempotencyStore>();
 
             // Same scope returns same instances.
             sp.GetRequiredService<IUnitOfWork>().Should().BeSameAs(uowScope1);
@@ -743,6 +752,7 @@ public class UnitOfWorkAndDiTests
         sp.GetRequiredService<ITransactionRepository>().Should().BeOfType<TransactionRepository>();
         sp.GetRequiredService<ILedgerEntryRepository>().Should().BeOfType<LedgerEntryRepository>();
         sp.GetRequiredService<IUnitOfWork>().Should().BeOfType<UnitOfWork>();
+        sp.GetRequiredService<IIdempotencyStore>().Should().BeOfType<IdempotencyStore>();
     }
 
     #endregion

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CoreBankingLedger.API.Controllers;
+using CoreBankingLedger.API.Middleware;
 using CoreBankingLedger.Application.Features.Accounts;
 using CoreBankingLedger.Application.Features.Transactions;
 using CoreBankingLedger.Application.Features.Transactions.GetAccountStatement;
@@ -34,6 +35,7 @@ public sealed class BankingApiEndToEndTests
 
         var appliedMigrations = await dbContext.Database.GetAppliedMigrationsAsync();
         appliedMigrations.Should().Contain(m => m.EndsWith("_InitialCreate", StringComparison.Ordinal));
+        appliedMigrations.Should().Contain(m => m.EndsWith("_AddIdempotencyRecords", StringComparison.Ordinal));
 
         var systemAccounts = await dbContext.Accounts
             .AsNoTracking()
@@ -155,13 +157,17 @@ public sealed class BankingApiEndToEndTests
             depositPayload);
 
         replayResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+        replayResponse.Headers.TryGetValues(IdempotencyMiddleware.IdempotencyReplayedHeaderName, out var replayedValues)
+            .Should().BeTrue();
+        replayedValues.Should().ContainSingle().Which.Should().Be("true");
         var replayedTx = await ReadJsonAsync<TransactionDto>(replayResponse);
         replayedTx.Id.Should().Be(depositTx.Id);
         replayedTx.Reference.Should().Be(depositTx.Reference);
 
         (await GetAccountAsync(client, accountA.Id)).CurrentBalance.Should().Be(1000.00m);
 
-        // 4. Idempotency conflict on real PostgreSQL: same Idempotency-Key with different amount -> 409 ProblemDetails.
+        // 4. Idempotency conflict on real PostgreSQL:
+        //    (a) same Idempotency-Key header with different payload -> 409 Idempotency.PayloadMismatch from IdempotencyMiddleware.
         var conflictResponse = await PostWithIdempotencyKeyAsync(
             client,
             "/api/v1/transactions/deposits",
@@ -176,6 +182,25 @@ public sealed class BankingApiEndToEndTests
 
         await AssertProblemDetailsAsync(
             conflictResponse,
+            HttpStatusCode.Conflict,
+            IdempotencyMiddleware.PayloadMismatchErrorCode,
+            "/api/v1/transactions/deposits");
+
+        //    (b) body-only Reference mismatch without Idempotency-Key header -> 409 Transaction.IdempotencyConflict from Application handler.
+        var bodyReferenceConflictResponse = await client.PostAsJsonAsync(
+            "/api/v1/transactions/deposits",
+            new
+            {
+                accountId = accountA.Id,
+                amount = 750.00m,
+                currency = "USD",
+                reference = depositKey,
+                description = "Conflicting body reference replay"
+            },
+            PostgresApiTestFixture.ApiJsonOptions);
+
+        await AssertProblemDetailsAsync(
+            bodyReferenceConflictResponse,
             HttpStatusCode.Conflict,
             "Transaction.IdempotencyConflict",
             "/api/v1/transactions/deposits");
