@@ -301,6 +301,8 @@ public class CreateAccountCommandTests
 
     [Theory]
     [InlineData(null)]
+    [InlineData("A")]
+    [InlineData("-")]
     [InlineData("ACC-001")]
     [InlineData("  ACC-001  ")]
     [InlineData("abcXYZ0123-999")]
@@ -381,6 +383,9 @@ public class CreateAccountCommandTests
     [InlineData("ACC_001")]
     [InlineData("ACC@001")]
     [InlineData("ACC/001")]
+    [InlineData("@ACC001")]
+    [InlineData("ACC001!")]
+    [InlineData("ACC-001\nACC-002")]
     public void Validator_WhenAccountNumberContainsInvalidCharacters_ShouldFail(string invalidAccountNumber)
     {
         var command = new CreateAccountCommand(Guid.NewGuid(), Currency.USD, invalidAccountNumber);
@@ -477,7 +482,7 @@ public class CreateAccountCommandTests
     }
 
     [Fact]
-    public void HandlerConstructor_WhenDependenciesAreNull_ShouldThrowArgumentNullException()
+    public async Task HandlerConstructorAndHandle_WhenArgumentsAreNull_ShouldThrowArgumentNullException()
     {
         var actRepo = () => new CreateAccountCommandHandler(null!, _unitOfWorkMock.Object, _accountNumberGeneratorMock.Object);
         var actUow = () => new CreateAccountCommandHandler(_accountRepositoryMock.Object, null!, _accountNumberGeneratorMock.Object);
@@ -486,6 +491,10 @@ public class CreateAccountCommandTests
         actRepo.Should().Throw<ArgumentNullException>();
         actUow.Should().Throw<ArgumentNullException>();
         actGen.Should().Throw<ArgumentNullException>();
+
+        var handler = CreateHandler();
+        await FluentActions.Awaiting(() => handler.Handle(null!, CancellationToken.None))
+            .Should().ThrowAsync<ArgumentNullException>();
     }
 
     #endregion

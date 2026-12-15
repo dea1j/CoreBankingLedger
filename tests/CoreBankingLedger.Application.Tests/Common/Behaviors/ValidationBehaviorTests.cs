@@ -282,6 +282,64 @@ public class ValidationBehaviorTests
         response.Should().Be("executed");
     }
 
+    [Fact]
+    public async Task Constructor_WhenValidatorsIsLazyEnumerable_ShouldMaterializeOnceAndValidateRequests()
+    {
+        var enumerationCount = 0;
+
+        IEnumerable<IValidator<TestCommand>> YieldValidators()
+        {
+            enumerationCount++;
+            yield return new TestCommandValidator();
+        }
+
+        var behavior = new ValidationBehavior<TestCommand, Result>(YieldValidators());
+
+        enumerationCount.Should().Be(1);
+
+        var firstResponse = await behavior.Handle(
+            new TestCommand(string.Empty, 10m),
+            () => Task.FromResult(Result.Success()),
+            CancellationToken.None);
+
+        var secondResponse = await behavior.Handle(
+            new TestCommand("REF-002", 10m),
+            () => Task.FromResult(Result.Success()),
+            CancellationToken.None);
+
+        enumerationCount.Should().Be(1);
+        firstResponse.IsFailure.Should().BeTrue();
+        firstResponse.Error.ValidationErrors.Should().ContainKey(nameof(TestCommand.Reference));
+        secondResponse.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Handle_WhenValidationFailureHasNullPropertyName_ShouldGroupUnderEmptyKey()
+    {
+        var validator = new Mock<IValidator<TestCommand>>();
+        var failureWithNullProperty = new ValidationFailure(null, "Object-level validation failed.");
+        var validationResult = new ValidationResult(new[] { failureWithNullProperty });
+        // Simulate a defensive null entry in Errors collection.
+        validationResult.Errors.Add(null!);
+
+        validator
+            .Setup(v => v.ValidateAsync(It.IsAny<ValidationContext<TestCommand>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(validationResult);
+
+        var behavior = new ValidationBehavior<TestCommand, Result>(new[] { validator.Object });
+
+        var response = await behavior.Handle(
+            new TestCommand("REF-001", 10m),
+            () => Task.FromResult(Result.Success()),
+            CancellationToken.None);
+
+        response.IsFailure.Should().BeTrue();
+        response.Error.Type.Should().Be(ErrorType.Validation);
+        response.Error.ValidationErrors.Should().NotBeNull();
+        response.Error.ValidationErrors!.Should().ContainKey(string.Empty);
+        response.Error.ValidationErrors![string.Empty].Should().Equal("Object-level validation failed.");
+    }
+
     public sealed record TestCommand(string Reference, decimal Amount) : ICommand;
 
     public sealed record TestGenericCommand(string Reference, decimal Amount) : ICommand<string>;

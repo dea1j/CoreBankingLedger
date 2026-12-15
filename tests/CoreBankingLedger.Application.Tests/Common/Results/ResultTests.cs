@@ -238,6 +238,44 @@ public class ResultTests
         accessValue.Should().Throw<InvalidOperationException>();
     }
 
+    [Fact]
+    public void GenericFailure_WhenErrorIsNullOrHasNoneType_ShouldThrowExpectedException()
+    {
+        var nullAct = () => Result.Failure<string>(null!);
+        var noneTypeError = new Error("Custom.Code", "Custom message", ErrorType.None);
+        var noneTypeAct = () => Result.Failure<string>(noneTypeError);
+
+        nullAct.Should().Throw<ArgumentNullException>();
+        noneTypeAct.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void ImplicitConversion_FromInvalidErrorToResultOrGenericResult_ShouldThrowArgumentException()
+    {
+        Action nonGenericAct = () =>
+        {
+            Result _ = Error.None;
+        };
+
+        Action genericAct = () =>
+        {
+            Result<string> _ = Error.None;
+        };
+
+        nonGenericAct.Should().Throw<ArgumentException>();
+        genericAct.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void ImplicitConversion_FromReferenceValueToGenericResult_ShouldExposeValue()
+    {
+        Result<string> result = "TXN-OK-001";
+
+        result.IsSuccess.Should().BeTrue();
+        result.Error.Should().Be(Error.None);
+        result.Value.Should().Be("TXN-OK-001");
+    }
+
     #endregion
 
     private sealed class TestResult : Result

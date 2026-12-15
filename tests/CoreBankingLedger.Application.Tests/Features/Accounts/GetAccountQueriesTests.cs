@@ -323,7 +323,7 @@ public class GetAccountQueriesTests
     #region Guard Clause Tests
 
     [Fact]
-    public void QueryHandlerConstructors_WhenRepositoryIsNull_ShouldThrowArgumentNullException()
+    public async Task QueryHandlerConstructorsAndHandle_WhenArgumentsAreNull_ShouldThrowArgumentNullException()
     {
         var actById = () => new GetAccountByIdQueryHandler(null!);
         var actByNumber = () => new GetAccountByNumberQueryHandler(null!);
@@ -332,6 +332,17 @@ public class GetAccountQueriesTests
         actById.Should().Throw<ArgumentNullException>();
         actByNumber.Should().Throw<ArgumentNullException>();
         actByUser.Should().Throw<ArgumentNullException>();
+
+        var byIdHandler = new GetAccountByIdQueryHandler(_accountRepositoryMock.Object);
+        var byNumberHandler = new GetAccountByNumberQueryHandler(_accountRepositoryMock.Object);
+        var byUserHandler = new GetUserAccountsQueryHandler(_accountRepositoryMock.Object);
+
+        await FluentActions.Awaiting(() => byIdHandler.Handle(null!, CancellationToken.None))
+            .Should().ThrowAsync<ArgumentNullException>();
+        await FluentActions.Awaiting(() => byNumberHandler.Handle(null!, CancellationToken.None))
+            .Should().ThrowAsync<ArgumentNullException>();
+        await FluentActions.Awaiting(() => byUserHandler.Handle(null!, CancellationToken.None))
+            .Should().ThrowAsync<ArgumentNullException>();
     }
 
     #endregion
