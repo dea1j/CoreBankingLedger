@@ -1,6 +1,7 @@
 using CoreBankingLedger.Domain.Entities;
 using CoreBankingLedger.Domain.Entities.Base;
 using CoreBankingLedger.Domain.Exceptions;
+using CoreBankingLedger.Infrastructure.Persistence.Idempotency;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoreBankingLedger.Infrastructure.Persistence;
@@ -14,6 +15,7 @@ public class BankingDbContext : DbContext
     public DbSet<Account> Accounts => Set<Account>();
     public DbSet<Transaction> Transactions => Set<Transaction>();
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
+    public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {

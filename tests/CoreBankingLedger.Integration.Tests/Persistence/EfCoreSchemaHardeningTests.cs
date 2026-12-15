@@ -1,6 +1,7 @@
 using CoreBankingLedger.Domain.Entities;
 using CoreBankingLedger.Domain.Enums;
 using CoreBankingLedger.Infrastructure.Persistence;
+using CoreBankingLedger.Infrastructure.Persistence.Idempotency;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -140,6 +141,66 @@ public class EfCoreSchemaHardeningTests
     }
 
     [Fact]
+    public void IdempotencyRecordConfiguration_ShouldMapKeyHashExpiryIndexAndCheckConstraints()
+    {
+        using var context = CreateNpgsqlModelContext();
+
+        var designTimeModel = context.GetService<IDesignTimeModel>().Model;
+        var entityType = designTimeModel.FindEntityType(typeof(IdempotencyRecord));
+        Assert.NotNull(entityType);
+
+        var table = StoreObjectIdentifier.Table("IdempotencyRecords", entityType.GetSchema());
+
+        var primaryKey = entityType.FindPrimaryKey();
+        Assert.NotNull(primaryKey);
+        primaryKey.Properties.Select(p => p.Name).Should().Equal(nameof(IdempotencyRecord.Key));
+
+        var keyProperty = entityType.FindProperty(nameof(IdempotencyRecord.Key));
+        Assert.NotNull(keyProperty);
+        keyProperty.IsNullable.Should().BeFalse();
+        keyProperty.GetMaxLength().Should().Be(100);
+
+        var requestPathProperty = entityType.FindProperty(nameof(IdempotencyRecord.RequestPath));
+        Assert.NotNull(requestPathProperty);
+        requestPathProperty.IsNullable.Should().BeFalse();
+        requestPathProperty.GetMaxLength().Should().Be(200);
+
+        var requestHashProperty = entityType.FindProperty(nameof(IdempotencyRecord.RequestHash));
+        Assert.NotNull(requestHashProperty);
+        requestHashProperty.IsNullable.Should().BeFalse();
+        requestHashProperty.GetMaxLength().Should().Be(64);
+        requestHashProperty.IsFixedLength().Should().BeTrue();
+        requestHashProperty.GetColumnType(table).Should().Be("character(64)");
+
+        var statusCodeProperty = entityType.FindProperty(nameof(IdempotencyRecord.StatusCode));
+        Assert.NotNull(statusCodeProperty);
+        statusCodeProperty.IsNullable.Should().BeTrue();
+
+        var contentTypeProperty = entityType.FindProperty(nameof(IdempotencyRecord.ContentType));
+        Assert.NotNull(contentTypeProperty);
+        contentTypeProperty.IsNullable.Should().BeTrue();
+        contentTypeProperty.GetMaxLength().Should().Be(100);
+
+        var responseBodyProperty = entityType.FindProperty(nameof(IdempotencyRecord.ResponseBody));
+        Assert.NotNull(responseBodyProperty);
+        responseBodyProperty.IsNullable.Should().BeTrue();
+        responseBodyProperty.GetColumnType(table).Should().Be("text");
+
+        var expiresAtIndex = entityType.GetIndexes()
+            .SingleOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(new[] { nameof(IdempotencyRecord.ExpiresAtUtc) }));
+        Assert.NotNull(expiresAtIndex);
+        expiresAtIndex.IsUnique.Should().BeFalse();
+
+        var checkConstraints = entityType.GetCheckConstraints().ToDictionary(c => c.Name!, c => c.Sql);
+        checkConstraints.Should().ContainKey("CK_IdempotencyRecords_Key_NotEmpty")
+            .WhoseValue.Should().Be("\"Key\" <> ''");
+        checkConstraints.Should().ContainKey("CK_IdempotencyRecords_RequestHash_NotEmpty")
+            .WhoseValue.Should().Be("\"RequestHash\" <> ''");
+        checkConstraints.Should().ContainKey("CK_IdempotencyRecords_ExpiresAt_AfterCreatedAt")
+            .WhoseValue.Should().Be("\"ExpiresAtUtc\" > \"CreatedAtUtc\"");
+    }
+
+    [Fact]
     public void BankingDbContextFactory_WhenEnvironmentVariableIsNotSet_ShouldCreateNpgsqlContextCleanly()
     {
         var previousValue = Environment.GetEnvironmentVariable(BankingDbContextFactory.ConnectionStringEnvironmentVariable);
@@ -156,7 +217,9 @@ public class EfCoreSchemaHardeningTests
             context.Model.FindEntityType(typeof(Account)).Should().NotBeNull();
             context.Model.FindEntityType(typeof(Transaction)).Should().NotBeNull();
             context.Model.FindEntityType(typeof(LedgerEntry)).Should().NotBeNull();
+            context.Model.FindEntityType(typeof(IdempotencyRecord)).Should().NotBeNull();
             context.Database.GetMigrations().Should().ContainSingle(m => m.EndsWith("_InitialCreate", StringComparison.Ordinal));
+            context.Database.GetMigrations().Should().ContainSingle(m => m.EndsWith("_AddIdempotencyRecords", StringComparison.Ordinal));
         }
         finally
         {

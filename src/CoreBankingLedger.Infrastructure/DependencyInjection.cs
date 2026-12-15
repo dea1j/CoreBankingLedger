@@ -1,5 +1,7 @@
+using CoreBankingLedger.Application.Common.Interfaces;
 using CoreBankingLedger.Domain.Interfaces;
 using CoreBankingLedger.Infrastructure.Persistence;
+using CoreBankingLedger.Infrastructure.Persistence.Idempotency;
 using CoreBankingLedger.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -25,6 +27,7 @@ public static class DependencyInjection
         services.AddScoped<ITransactionRepository, TransactionRepository>();
         services.AddScoped<ILedgerEntryRepository, LedgerEntryRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IIdempotencyStore, IdempotencyStore>();
 
         return services;
     }
