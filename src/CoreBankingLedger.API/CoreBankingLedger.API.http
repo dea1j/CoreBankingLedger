@@ -1,6 +1,108 @@
 @CoreBankingLedger.API_HostAddress = http://localhost:5187
+@userId = 11111111-1111-1111-1111-111111111111
+@sourceAccountId = 22222222-2222-2222-2222-222222222222
+@destinationAccountId = 33333333-3333-3333-3333-333333333333
+@accountNumber = ACC-USD-100001
+@depositReference = DEP-2026-0001
+@transferReference = TRF-2026-0001
+@withdrawalReference = WDR-2026-0001
 
-GET {{CoreBankingLedger.API_HostAddress}}/weatherforecast/
+### Create primary USD account
+POST {{CoreBankingLedger.API_HostAddress}}/api/v1/accounts
+Content-Type: application/json
 Accept: application/json
 
-###
+{
+  "userId": "{{userId}}",
+  "currency": "USD",
+  "accountNumber": "{{accountNumber}}"
+}
+
+### Create secondary USD account (auto-generated account number)
+POST {{CoreBankingLedger.API_HostAddress}}/api/v1/accounts
+Content-Type: application/json
+Accept: application/json
+
+{
+  "userId": "{{userId}}",
+  "currency": "USD"
+}
+
+### Get account by ID
+GET {{CoreBankingLedger.API_HostAddress}}/api/v1/accounts/{{sourceAccountId}}
+Accept: application/json
+
+### Get account by account number
+GET {{CoreBankingLedger.API_HostAddress}}/api/v1/accounts/by-number/{{accountNumber}}
+Accept: application/json
+
+### Get all accounts for a user
+GET {{CoreBankingLedger.API_HostAddress}}/api/v1/accounts/by-user/{{userId}}
+Accept: application/json
+
+### Process deposit with Idempotency-Key header
+POST {{CoreBankingLedger.API_HostAddress}}/api/v1/transactions/deposits
+Content-Type: application/json
+Accept: application/json
+Idempotency-Key: {{depositReference}}
+
+{
+  "accountId": "{{sourceAccountId}}",
+  "amount": 1000.00,
+  "currency": "USD",
+  "description": "Initial funding deposit",
+  "metadata": {
+    "channel": "branch",
+    "tellerId": "TLR-01"
+  }
+}
+
+### Transfer funds between accounts with Idempotency-Key header
+POST {{CoreBankingLedger.API_HostAddress}}/api/v1/transactions/transfers
+Content-Type: application/json
+Accept: application/json
+Idempotency-Key: {{transferReference}}
+
+{
+  "sourceAccountId": "{{sourceAccountId}}",
+  "destinationAccountId": "{{destinationAccountId}}",
+  "amount": 250.50,
+  "currency": "USD",
+  "description": "Peer-to-peer transfer",
+  "metadata": {
+    "channel": "mobile"
+  }
+}
+
+### Process withdrawal with Idempotency-Key header
+POST {{CoreBankingLedger.API_HostAddress}}/api/v1/transactions/withdrawals
+Content-Type: application/json
+Accept: application/json
+Idempotency-Key: {{withdrawalReference}}
+
+{
+  "accountId": "{{sourceAccountId}}",
+  "amount": 100.00,
+  "currency": "USD",
+  "description": "ATM cash withdrawal",
+  "metadata": {
+    "channel": "atm",
+    "terminal": "ATM-042"
+  }
+}
+
+### Get account statement (keyset paginated)
+GET {{CoreBankingLedger.API_HostAddress}}/api/v1/accounts/{{sourceAccountId}}/statement?pageSize=25
+Accept: application/json
+
+### Get transaction by reference
+GET {{CoreBankingLedger.API_HostAddress}}/api/v1/transactions/{{transferReference}}
+Accept: application/json
+
+### Deactivate account
+POST {{CoreBankingLedger.API_HostAddress}}/api/v1/accounts/{{sourceAccountId}}/deactivate
+Accept: application/json
+
+### Reactivate account
+POST {{CoreBankingLedger.API_HostAddress}}/api/v1/accounts/{{sourceAccountId}}/activate
+Accept: application/json
