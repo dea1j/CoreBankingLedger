@@ -251,6 +251,47 @@ public class TransferFundsCommandTests
         result.Value.LedgerEntries.Single(e => e.AccountId == destinationAccount.Id).BalanceAfter.Should().Be(250.00m);
     }
 
+    [Fact]
+    public async Task Handle_WhenSourceAccountAllowsNegativeBalance_ShouldAllowSystemToSystemTransferIntoNegativeBalance()
+    {
+        var sourceSystem = Account.CreateSystemAccount(
+            "SYS-SETTLE-USD",
+            Currency.USD,
+            AccountType.SystemSettlement,
+            allowNegativeBalance: true);
+        var destinationSystem = Account.CreateSystemAccount(
+            "SYS-SUSPENSE-USD",
+            Currency.USD,
+            AccountType.Suspense,
+            allowNegativeBalance: true);
+
+        using var cts = new CancellationTokenSource();
+        SetupUnitOfWorkExecution(cts.Token);
+
+        _transactionRepositoryMock
+            .Setup(r => r.GetByReferenceAsync("TRF-SYS-NEG-001", cts.Token))
+            .ReturnsAsync((Transaction?)null);
+        _accountRepositoryMock
+            .Setup(r => r.GetByIdsOrderedAsync(It.IsAny<IEnumerable<Guid>>(), cts.Token))
+            .ReturnsAsync(OrderById(sourceSystem, destinationSystem));
+        _unitOfWorkMock
+            .Setup(u => u.SaveChangesAsync(cts.Token))
+            .ReturnsAsync(3);
+
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            new TransferFundsCommand(sourceSystem.Id, destinationSystem.Id, 150.00m, Currency.USD, "TRF-SYS-NEG-001"),
+            cts.Token);
+
+        result.IsSuccess.Should().BeTrue();
+        sourceSystem.CurrentBalance.Should().Be(-150.00m);
+        destinationSystem.CurrentBalance.Should().Be(150.00m);
+        result.Value.LedgerEntries.Sum(e => e.Amount).Should().Be(0m);
+        result.Value.LedgerEntries.Single(e => e.AccountId == sourceSystem.Id).BalanceAfter.Should().Be(-150.00m);
+        result.Value.LedgerEntries.Single(e => e.AccountId == destinationSystem.Id).BalanceAfter.Should().Be(150.00m);
+    }
+
     #endregion
 
     #region Idempotency & Race Recovery Tests
@@ -758,6 +799,81 @@ public class TransferFundsCommandTests
         _accountRepositoryMock.Verify(
             r => r.GetByIdsOrderedAsync(It.IsAny<IEnumerable<Guid>>(), cts.Token),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WithDefaultRetryBackoff_WhenCancelledBeforeDelay_ShouldPropagateOperationCanceledExceptionImmediately()
+    {
+        var (sourceAccount, destinationAccount) = CreateOrderedAccountPair();
+        using var cts = new CancellationTokenSource();
+        SetupUnitOfWorkExecution(cts.Token);
+
+        _transactionRepositoryMock
+            .Setup(r => r.GetByReferenceAsync("TRF-REAL-BACKOFF-CANCEL", cts.Token))
+            .ReturnsAsync((Transaction?)null);
+        _accountRepositoryMock
+            .Setup(r => r.GetByIdsOrderedAsync(It.IsAny<IEnumerable<Guid>>(), cts.Token))
+            .ReturnsAsync(OrderById(sourceAccount, destinationAccount));
+        _unitOfWorkMock
+            .Setup(u => u.SaveChangesAsync(cts.Token))
+            .Returns<CancellationToken>(_ =>
+            {
+                cts.Cancel();
+                return Task.FromException<int>(new ConcurrencyException(sourceAccount.Id));
+            });
+
+        // Uses public 3-arg constructor wired to DefaultRetryDelayAsync.
+        var handler = new TransferFundsCommandHandler(
+            _accountRepositoryMock.Object,
+            _transactionRepositoryMock.Object,
+            _unitOfWorkMock.Object);
+
+        var act = () => handler.Handle(
+            new TransferFundsCommand(sourceAccount.Id, destinationAccount.Id, 50.00m, Currency.USD, "TRF-REAL-BACKOFF-CANCEL"),
+            cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        _accountRepositoryMock.Verify(
+            r => r.GetByIdsOrderedAsync(It.IsAny<IEnumerable<Guid>>(), cts.Token),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WithDefaultRetryBackoff_WhenFirstAttemptConflictsAndSecondSucceeds_ShouldCompleteRetry()
+    {
+        var (attempt1Source, attempt1Dest) = CreateOrderedAccountPair(firstBalance: 300.00m, secondBalance: 50.00m);
+        var attempt2Source = CloneAccountWithBalance(attempt1Source, 300.00m);
+        var attempt2Dest = CloneAccountWithBalance(attempt1Dest, 50.00m);
+
+        using var cts = new CancellationTokenSource();
+        SetupUnitOfWorkExecution(cts.Token);
+
+        _transactionRepositoryMock
+            .Setup(r => r.GetByReferenceAsync("TRF-REAL-BACKOFF-OK", cts.Token))
+            .ReturnsAsync((Transaction?)null);
+        _accountRepositoryMock
+            .SetupSequence(r => r.GetByIdsOrderedAsync(It.IsAny<IEnumerable<Guid>>(), cts.Token))
+            .ReturnsAsync(OrderById(attempt1Source, attempt1Dest))
+            .ReturnsAsync(OrderById(attempt2Source, attempt2Dest));
+        _unitOfWorkMock
+            .SetupSequence(u => u.SaveChangesAsync(cts.Token))
+            .ThrowsAsync(new ConcurrencyException(attempt1Source.Id))
+            .ReturnsAsync(3);
+
+        var handler = new TransferFundsCommandHandler(
+            _accountRepositoryMock.Object,
+            _transactionRepositoryMock.Object,
+            _unitOfWorkMock.Object);
+
+        var result = await handler.Handle(
+            new TransferFundsCommand(attempt1Source.Id, attempt1Dest.Id, 100.00m, Currency.USD, "TRF-REAL-BACKOFF-OK"),
+            cts.Token);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Amount.Should().Be(100.00m);
+        _accountRepositoryMock.Verify(
+            r => r.GetByIdsOrderedAsync(It.IsAny<IEnumerable<Guid>>(), cts.Token),
+            Times.Exactly(2));
     }
 
     #endregion

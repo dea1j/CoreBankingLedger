@@ -567,6 +567,157 @@ public class ProcessDepositCommandTests
         VerifyNoPersistenceCalls();
     }
 
+    [Theory]
+    [InlineData(AccountType.FeeRevenue)]
+    [InlineData(AccountType.Suspense)]
+    public async Task Handle_WhenSystemSettlementAccountHasUnexpectedType_ShouldReturnInvalidAccountTypeWithoutWrites(AccountType wrongType)
+    {
+        var customerAccount = Account.Create(Guid.NewGuid(), "CBL-USD-1000000020", Currency.USD);
+        var misconfiguredAccount = Account.CreateSystemAccount($"SYS-{wrongType}-USD", Currency.USD, wrongType);
+
+        using var cts = new CancellationTokenSource();
+        SetupUnitOfWorkExecution(cts.Token);
+
+        _transactionRepositoryMock
+            .Setup(r => r.GetByReferenceAsync("DEP-SYS-WRONG-TYPE", cts.Token))
+            .ReturnsAsync((Transaction?)null);
+        _accountRepositoryMock
+            .Setup(r => r.GetByIdAsync(customerAccount.Id, cts.Token))
+            .ReturnsAsync(customerAccount);
+        _accountRepositoryMock
+            .Setup(r => r.GetSystemAccountAsync(AccountType.SystemSettlement, Currency.USD, cts.Token))
+            .ReturnsAsync(misconfiguredAccount);
+
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            new ProcessDepositCommand(customerAccount.Id, 50.00m, Currency.USD, "DEP-SYS-WRONG-TYPE"),
+            cts.Token);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Transaction.InvalidAccountType");
+        result.Error.Type.Should().Be(ErrorType.BusinessRule);
+        result.Error.Message.Should().Contain(misconfiguredAccount.Id.ToString());
+        customerAccount.CurrentBalance.Should().Be(0m);
+
+        VerifyNoPersistenceCalls();
+    }
+
+    [Fact]
+    public async Task Handle_WhenSystemSettlementAccountHasMismatchedCurrency_ShouldReturnCurrencyMismatchWithoutWrites()
+    {
+        var customerAccount = Account.Create(Guid.NewGuid(), "CBL-USD-1000000021", Currency.USD);
+        var eurSettlementAccount = Account.CreateSystemAccount("SYS-SETTLE-EUR", Currency.EUR, AccountType.SystemSettlement);
+
+        using var cts = new CancellationTokenSource();
+        SetupUnitOfWorkExecution(cts.Token);
+
+        _transactionRepositoryMock
+            .Setup(r => r.GetByReferenceAsync("DEP-SYS-CUR-MISMATCH", cts.Token))
+            .ReturnsAsync((Transaction?)null);
+        _accountRepositoryMock
+            .Setup(r => r.GetByIdAsync(customerAccount.Id, cts.Token))
+            .ReturnsAsync(customerAccount);
+        _accountRepositoryMock
+            .Setup(r => r.GetSystemAccountAsync(AccountType.SystemSettlement, Currency.USD, cts.Token))
+            .ReturnsAsync(eurSettlementAccount);
+
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            new ProcessDepositCommand(customerAccount.Id, 50.00m, Currency.USD, "DEP-SYS-CUR-MISMATCH"),
+            cts.Token);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Transaction.CurrencyMismatch");
+        result.Error.Type.Should().Be(ErrorType.BusinessRule);
+        result.Error.Message.Should().Contain("USD").And.Contain("EUR");
+        customerAccount.CurrentBalance.Should().Be(0m);
+
+        VerifyNoPersistenceCalls();
+    }
+
+    [Fact]
+    public async Task Handle_WhenSystemSettlementDisallowsNegativeBalanceAndHasInsufficientFunds_ShouldReturnInsufficientFundsWithoutWrites()
+    {
+        var customerAccount = Account.Create(Guid.NewGuid(), "CBL-USD-1000000022", Currency.USD);
+        var restrictedSettlement = Account.CreateSystemAccount(
+            "SYS-SETTLE-USD-RESTRICTED",
+            Currency.USD,
+            AccountType.SystemSettlement,
+            allowNegativeBalance: false);
+        restrictedSettlement.Credit(25.00m);
+
+        using var cts = new CancellationTokenSource();
+        SetupUnitOfWorkExecution(cts.Token);
+
+        _transactionRepositoryMock
+            .Setup(r => r.GetByReferenceAsync("DEP-SYS-NSF", cts.Token))
+            .ReturnsAsync((Transaction?)null);
+        _accountRepositoryMock
+            .Setup(r => r.GetByIdAsync(customerAccount.Id, cts.Token))
+            .ReturnsAsync(customerAccount);
+        _accountRepositoryMock
+            .Setup(r => r.GetSystemAccountAsync(AccountType.SystemSettlement, Currency.USD, cts.Token))
+            .ReturnsAsync(restrictedSettlement);
+
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            new ProcessDepositCommand(customerAccount.Id, 50.00m, Currency.USD, "DEP-SYS-NSF"),
+            cts.Token);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Transaction.InsufficientFunds");
+        result.Error.Type.Should().Be(ErrorType.BusinessRule);
+        result.Error.Message.Should().Contain(restrictedSettlement.Id.ToString());
+        result.Error.Message.Should().Contain("50.00");
+        result.Error.Message.Should().Contain("25.00");
+        customerAccount.CurrentBalance.Should().Be(0m);
+        restrictedSettlement.CurrentBalance.Should().Be(25.00m);
+
+        VerifyNoPersistenceCalls();
+    }
+
+    [Fact]
+    public async Task Handle_WhenSystemSettlementDisallowsNegativeBalanceButHasSufficientFunds_ShouldSucceed()
+    {
+        var customerAccount = Account.Create(Guid.NewGuid(), "CBL-USD-1000000023", Currency.USD);
+        var restrictedSettlement = Account.CreateSystemAccount(
+            "SYS-SETTLE-USD-FUNDED",
+            Currency.USD,
+            AccountType.SystemSettlement,
+            allowNegativeBalance: false);
+        restrictedSettlement.Credit(100.00m);
+
+        using var cts = new CancellationTokenSource();
+        SetupUnitOfWorkExecution(cts.Token);
+
+        _transactionRepositoryMock
+            .Setup(r => r.GetByReferenceAsync("DEP-SYS-FUNDED", cts.Token))
+            .ReturnsAsync((Transaction?)null);
+        _accountRepositoryMock
+            .Setup(r => r.GetByIdAsync(customerAccount.Id, cts.Token))
+            .ReturnsAsync(customerAccount);
+        _accountRepositoryMock
+            .Setup(r => r.GetSystemAccountAsync(AccountType.SystemSettlement, Currency.USD, cts.Token))
+            .ReturnsAsync(restrictedSettlement);
+        _unitOfWorkMock
+            .Setup(u => u.SaveChangesAsync(cts.Token))
+            .ReturnsAsync(3);
+
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            new ProcessDepositCommand(customerAccount.Id, 75.00m, Currency.USD, "DEP-SYS-FUNDED"),
+            cts.Token);
+
+        result.IsSuccess.Should().BeTrue();
+        customerAccount.CurrentBalance.Should().Be(75.00m);
+        restrictedSettlement.CurrentBalance.Should().Be(25.00m);
+        result.Value.LedgerEntries.Sum(e => e.Amount).Should().Be(0m);
+    }
+
     [Fact]
     public async Task Handle_WhenConcurrencyExceptionOccurs_ShouldReturnConcurrencyConflict()
     {
@@ -880,6 +1031,67 @@ public class ProcessDepositCommandTests
             .ToList();
 
         dto.LedgerEntries.Select(e => e.Id).Should().ContainInOrder(expectedOrder);
+    }
+
+    [Fact]
+    public void TransactionDto_FromEntity_WhenSequenceNumberAndCreatedAtUtcMatch_ShouldTieBreakByEntryIdAscending()
+    {
+        var customerAccount = Account.Create(Guid.NewGuid(), "CBL-USD-1000000014", Currency.USD);
+        var settlementAccount = Account.CreateSystemAccount("SYS-SETTLE-USD", Currency.USD, AccountType.SystemSettlement);
+        var transaction = LedgerPostingService.PostDeposit("DEP-TIEBREAK-001", customerAccount, settlementAccount, 100.00m);
+
+        var entries = transaction.LedgerEntries.ToList();
+        var sharedTimestamp = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var seqProp = typeof(LedgerEntry).GetProperty(nameof(LedgerEntry.SequenceNumber))!;
+        var createdProp = typeof(LedgerEntry).BaseType!.GetProperty(nameof(LedgerEntry.CreatedAtUtc))!;
+        var idProp = typeof(LedgerEntry).BaseType!.GetProperty(nameof(LedgerEntry.Id))!;
+
+        var smallerId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var largerId = Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff");
+
+        // Assign larger Id to index 0 and smaller Id to index 1 so sorting must reorder them.
+        seqProp.SetValue(entries[0], 10L);
+        createdProp.SetValue(entries[0], sharedTimestamp);
+        idProp.SetValue(entries[0], largerId);
+
+        seqProp.SetValue(entries[1], 10L);
+        createdProp.SetValue(entries[1], sharedTimestamp);
+        idProp.SetValue(entries[1], smallerId);
+
+        var dto = TransactionDto.FromEntity(transaction);
+
+        dto.LedgerEntries.Select(e => e.Id).Should().Equal(smallerId, largerId);
+    }
+
+    [Fact]
+    public void TransactionDto_FromEntity_WhenSequenceNumberMatches_ShouldOrderByCreatedAtUtcBeforeId()
+    {
+        var customerAccount = Account.Create(Guid.NewGuid(), "CBL-USD-1000000015", Currency.USD);
+        var settlementAccount = Account.CreateSystemAccount("SYS-SETTLE-USD", Currency.USD, AccountType.SystemSettlement);
+        var transaction = LedgerPostingService.PostDeposit("DEP-TIEBREAK-002", customerAccount, settlementAccount, 100.00m);
+
+        var entries = transaction.LedgerEntries.ToList();
+        var earlier = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var later = earlier.AddSeconds(5);
+        var seqProp = typeof(LedgerEntry).GetProperty(nameof(LedgerEntry.SequenceNumber))!;
+        var createdProp = typeof(LedgerEntry).BaseType!.GetProperty(nameof(LedgerEntry.CreatedAtUtc))!;
+        var idProp = typeof(LedgerEntry).BaseType!.GetProperty(nameof(LedgerEntry.Id))!;
+
+        var smallerId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var largerId = Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff");
+
+        // Entry 0 has smaller Id but LATER timestamp; Entry 1 has larger Id but EARLIER timestamp.
+        seqProp.SetValue(entries[0], 20L);
+        createdProp.SetValue(entries[0], later);
+        idProp.SetValue(entries[0], smallerId);
+
+        seqProp.SetValue(entries[1], 20L);
+        createdProp.SetValue(entries[1], earlier);
+        idProp.SetValue(entries[1], largerId);
+
+        var dto = TransactionDto.FromEntity(transaction);
+
+        dto.LedgerEntries.Select(e => e.Id).Should().Equal(largerId, smallerId);
     }
 
     [Fact]

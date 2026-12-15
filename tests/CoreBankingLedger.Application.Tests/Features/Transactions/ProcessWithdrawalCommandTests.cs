@@ -205,6 +205,45 @@ public class ProcessWithdrawalCommandTests
         VerifyNoPersistenceCalls();
     }
 
+    [Fact]
+    public async Task Handle_WhenCustomerAccountAllowsNegativeBalance_ShouldSucceedWithNegativeResultingBalance()
+    {
+        var customerAccount = Account.Create(Guid.NewGuid(), "CBL-USD-2000000020", Currency.USD);
+        customerAccount.Credit(25.00m);
+        typeof(Account)
+            .GetProperty(nameof(Account.AllowNegativeBalance))!
+            .SetValue(customerAccount, true);
+        var settlementAccount = Account.CreateSystemAccount("SYS-SETTLE-USD", Currency.USD, AccountType.SystemSettlement);
+
+        using var cts = new CancellationTokenSource();
+        SetupUnitOfWorkExecution(cts.Token);
+
+        _transactionRepositoryMock
+            .Setup(r => r.GetByReferenceAsync("WDR-OVERDRAFT-001", cts.Token))
+            .ReturnsAsync((Transaction?)null);
+        _accountRepositoryMock
+            .Setup(r => r.GetByIdAsync(customerAccount.Id, cts.Token))
+            .ReturnsAsync(customerAccount);
+        _accountRepositoryMock
+            .Setup(r => r.GetSystemAccountAsync(AccountType.SystemSettlement, Currency.USD, cts.Token))
+            .ReturnsAsync(settlementAccount);
+        _unitOfWorkMock
+            .Setup(u => u.SaveChangesAsync(cts.Token))
+            .ReturnsAsync(3);
+
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            new ProcessWithdrawalCommand(customerAccount.Id, 100.00m, Currency.USD, "WDR-OVERDRAFT-001"),
+            cts.Token);
+
+        result.IsSuccess.Should().BeTrue();
+        customerAccount.CurrentBalance.Should().Be(-75.00m);
+        settlementAccount.CurrentBalance.Should().Be(100.00m);
+        result.Value.LedgerEntries.Sum(e => e.Amount).Should().Be(0m);
+        result.Value.LedgerEntries.Single(e => e.AccountId == customerAccount.Id).BalanceAfter.Should().Be(-75.00m);
+    }
+
     #endregion
 
     #region Idempotency & Race Recovery Tests
@@ -631,6 +670,78 @@ public class ProcessWithdrawalCommandTests
         result.Error.Code.Should().Be("Transaction.AccountInactive");
         result.Error.Type.Should().Be(ErrorType.BusinessRule);
         result.Error.Message.Should().Contain(settlementAccount.Id.ToString());
+        customerAccount.CurrentBalance.Should().Be(500.00m);
+
+        VerifyNoPersistenceCalls();
+    }
+
+    [Theory]
+    [InlineData(AccountType.FeeRevenue)]
+    [InlineData(AccountType.Suspense)]
+    public async Task Handle_WhenSystemSettlementAccountHasUnexpectedType_ShouldReturnInvalidAccountTypeWithoutWrites(AccountType wrongType)
+    {
+        var customerAccount = Account.Create(Guid.NewGuid(), "CBL-USD-2000000021", Currency.USD);
+        customerAccount.Credit(500.00m);
+        var misconfiguredAccount = Account.CreateSystemAccount($"SYS-{wrongType}-USD", Currency.USD, wrongType);
+
+        using var cts = new CancellationTokenSource();
+        SetupUnitOfWorkExecution(cts.Token);
+
+        _transactionRepositoryMock
+            .Setup(r => r.GetByReferenceAsync("WDR-SYS-WRONG-TYPE", cts.Token))
+            .ReturnsAsync((Transaction?)null);
+        _accountRepositoryMock
+            .Setup(r => r.GetByIdAsync(customerAccount.Id, cts.Token))
+            .ReturnsAsync(customerAccount);
+        _accountRepositoryMock
+            .Setup(r => r.GetSystemAccountAsync(AccountType.SystemSettlement, Currency.USD, cts.Token))
+            .ReturnsAsync(misconfiguredAccount);
+
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            new ProcessWithdrawalCommand(customerAccount.Id, 50.00m, Currency.USD, "WDR-SYS-WRONG-TYPE"),
+            cts.Token);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Transaction.InvalidAccountType");
+        result.Error.Type.Should().Be(ErrorType.BusinessRule);
+        result.Error.Message.Should().Contain(misconfiguredAccount.Id.ToString());
+        customerAccount.CurrentBalance.Should().Be(500.00m);
+
+        VerifyNoPersistenceCalls();
+    }
+
+    [Fact]
+    public async Task Handle_WhenSystemSettlementAccountHasMismatchedCurrency_ShouldReturnCurrencyMismatchWithoutWrites()
+    {
+        var customerAccount = Account.Create(Guid.NewGuid(), "CBL-USD-2000000022", Currency.USD);
+        customerAccount.Credit(500.00m);
+        var eurSettlementAccount = Account.CreateSystemAccount("SYS-SETTLE-EUR", Currency.EUR, AccountType.SystemSettlement);
+
+        using var cts = new CancellationTokenSource();
+        SetupUnitOfWorkExecution(cts.Token);
+
+        _transactionRepositoryMock
+            .Setup(r => r.GetByReferenceAsync("WDR-SYS-CUR-MISMATCH", cts.Token))
+            .ReturnsAsync((Transaction?)null);
+        _accountRepositoryMock
+            .Setup(r => r.GetByIdAsync(customerAccount.Id, cts.Token))
+            .ReturnsAsync(customerAccount);
+        _accountRepositoryMock
+            .Setup(r => r.GetSystemAccountAsync(AccountType.SystemSettlement, Currency.USD, cts.Token))
+            .ReturnsAsync(eurSettlementAccount);
+
+        var handler = CreateHandler();
+
+        var result = await handler.Handle(
+            new ProcessWithdrawalCommand(customerAccount.Id, 50.00m, Currency.USD, "WDR-SYS-CUR-MISMATCH"),
+            cts.Token);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Transaction.CurrencyMismatch");
+        result.Error.Type.Should().Be(ErrorType.BusinessRule);
+        result.Error.Message.Should().Contain("USD").And.Contain("EUR");
         customerAccount.CurrentBalance.Should().Be(500.00m);
 
         VerifyNoPersistenceCalls();

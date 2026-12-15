@@ -412,7 +412,7 @@ public class AccountLifecycleCommandsTests
     #region Guard Clause Tests
 
     [Fact]
-    public void LifecycleHandlerConstructors_WhenDependenciesAreNull_ShouldThrowArgumentNullException()
+    public async Task LifecycleHandlerConstructorsAndHandle_WhenArgumentsAreNull_ShouldThrowArgumentNullException()
     {
         var actDeactivateRepo = () => new DeactivateAccountCommandHandler(null!, _unitOfWorkMock.Object);
         var actDeactivateUow = () => new DeactivateAccountCommandHandler(_accountRepositoryMock.Object, null!);
@@ -423,6 +423,14 @@ public class AccountLifecycleCommandsTests
         actDeactivateUow.Should().Throw<ArgumentNullException>();
         actActivateRepo.Should().Throw<ArgumentNullException>();
         actActivateUow.Should().Throw<ArgumentNullException>();
+
+        var deactivateHandler = CreateDeactivateHandler();
+        var activateHandler = CreateActivateHandler();
+
+        await FluentActions.Awaiting(() => deactivateHandler.Handle(null!, CancellationToken.None))
+            .Should().ThrowAsync<ArgumentNullException>();
+        await FluentActions.Awaiting(() => activateHandler.Handle(null!, CancellationToken.None))
+            .Should().ThrowAsync<ArgumentNullException>();
     }
 
     #endregion

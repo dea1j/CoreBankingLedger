@@ -182,6 +182,106 @@ public class TransactionAndStatementQueriesTests
     }
 
     [Fact]
+    public async Task GetAccountStatement_WhenCreditFirstWindowHasNonZeroPriorBalance_ShouldComputeExactOpeningBalance()
+    {
+        var customerAccount = Account.Create(Guid.NewGuid(), "CBL-USD-CREDIT-FIRST", Currency.USD);
+        var settlementAccount = Account.CreateSystemAccount("SYS-SETTLE-USD", Currency.USD, AccountType.SystemSettlement);
+
+        // Prior balance of 125.00 before statement window.
+        LedgerPostingService.PostDeposit("DEP-PRE-001", customerAccount, settlementAccount, 125.00m);
+
+        // Window starts with a credit (+75.00 -> BalanceAfter 200.00) followed by a debit (-20.00 -> 180.00).
+        var tx1 = LedgerPostingService.PostDeposit("DEP-CF-001", customerAccount, settlementAccount, 75.00m);
+        var tx2 = LedgerPostingService.PostWithdrawal("WDR-CF-002", customerAccount, settlementAccount, 20.00m);
+        var entry1 = tx1.LedgerEntries.Single(e => e.AccountId == customerAccount.Id);
+        var entry2 = tx2.LedgerEntries.Single(e => e.AccountId == customerAccount.Id);
+        SetSequenceNumber(entry1, 30L);
+        SetSequenceNumber(entry2, 31L);
+
+        _accountRepositoryMock
+            .Setup(r => r.GetByIdAsync(customerAccount.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(customerAccount);
+        _ledgerEntryRepositoryMock
+            .Setup(r => r.GetByAccountIdAsync(customerAccount.Id, null, null, 29L, 50, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { entry1, entry2 });
+
+        var handler = new GetAccountStatementQueryHandler(
+            _accountRepositoryMock.Object,
+            _ledgerEntryRepositoryMock.Object);
+
+        var result = await handler.Handle(
+            new GetAccountStatementQuery(customerAccount.Id, AfterSequenceNumber: 29L),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.OpeningBalance.Should().Be(125.00m); // 200.00 - (+75.00)
+        result.Value.ClosingBalance.Should().Be(180.00m);
+        result.Value.CurrentBalance.Should().Be(180.00m);
+        result.Value.NextSequenceNumber.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetAccountStatement_WhenPageSizeIsMin1OrMax200FullAndPartial_ShouldComputeNextSequenceNumberAtExactBoundaries()
+    {
+        var customerAccount = Account.Create(Guid.NewGuid(), "CBL-USD-BOUNDARY-PAGES", Currency.USD);
+        var settlementAccount = Account.CreateSystemAccount("SYS-SETTLE-USD", Currency.USD, AccountType.SystemSettlement);
+
+        var entries = new List<LedgerEntry>(200);
+        for (var i = 1; i <= 200; i++)
+        {
+            var tx = LedgerPostingService.PostDeposit($"DEP-BND-{i:D3}", customerAccount, settlementAccount, 1.00m);
+            var entry = tx.LedgerEntries.Single(e => e.AccountId == customerAccount.Id);
+            SetSequenceNumber(entry, i);
+            entries.Add(entry);
+        }
+
+        _accountRepositoryMock
+            .Setup(r => r.GetByIdAsync(customerAccount.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(customerAccount);
+
+        _ledgerEntryRepositoryMock
+            .Setup(r => r.GetByAccountIdAsync(customerAccount.Id, null, null, null, 1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { entries[0] });
+        _ledgerEntryRepositoryMock
+            .Setup(r => r.GetByAccountIdAsync(customerAccount.Id, null, null, null, 200, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(entries);
+        _ledgerEntryRepositoryMock
+            .Setup(r => r.GetByAccountIdAsync(customerAccount.Id, null, null, 1L, 200, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(entries.Skip(1).ToList());
+
+        var handler = new GetAccountStatementQueryHandler(
+            _accountRepositoryMock.Object,
+            _ledgerEntryRepositoryMock.Object);
+
+        var page1Result = await handler.Handle(
+            new GetAccountStatementQuery(customerAccount.Id, PageSize: 1),
+            CancellationToken.None);
+        var page200FullResult = await handler.Handle(
+            new GetAccountStatementQuery(customerAccount.Id, PageSize: 200),
+            CancellationToken.None);
+        var page200PartialResult = await handler.Handle(
+            new GetAccountStatementQuery(customerAccount.Id, AfterSequenceNumber: 1L, PageSize: 200),
+            CancellationToken.None);
+
+        page1Result.IsSuccess.Should().BeTrue();
+        page1Result.Value.OpeningBalance.Should().Be(0m);
+        page1Result.Value.ClosingBalance.Should().Be(1.00m);
+        page1Result.Value.NextSequenceNumber.Should().Be(1L);
+
+        page200FullResult.IsSuccess.Should().BeTrue();
+        page200FullResult.Value.Entries.Should().HaveCount(200);
+        page200FullResult.Value.OpeningBalance.Should().Be(0m);
+        page200FullResult.Value.ClosingBalance.Should().Be(200.00m);
+        page200FullResult.Value.NextSequenceNumber.Should().Be(200L);
+
+        page200PartialResult.IsSuccess.Should().BeTrue();
+        page200PartialResult.Value.Entries.Should().HaveCount(199);
+        page200PartialResult.Value.OpeningBalance.Should().Be(1.00m);
+        page200PartialResult.Value.ClosingBalance.Should().Be(200.00m);
+        page200PartialResult.Value.NextSequenceNumber.Should().BeNull();
+    }
+
+    [Fact]
     public async Task GetAccountStatement_WhenNoEntriesMatchWindow_ShouldReturnCurrentBalanceForOpeningAndClosingAndNullCursor()
     {
         var account = Account.Create(Guid.NewGuid(), "CBL-GBP-3000000003", Currency.GBP);
@@ -408,6 +508,36 @@ public class TransactionAndStatementQueriesTests
         result.Errors.Should().ContainSingle(e =>
             e.PropertyName == nameof(GetAccountStatementQuery.FromUtc)
             && e.ErrorMessage == "FromUtc must be earlier than or equal to ToUtc.");
+    }
+
+    [Fact]
+    public void GetAccountStatementValidator_WhenOnlyOneUtcBoundIsProvided_ShouldPass()
+    {
+        var validator = new GetAccountStatementQueryValidator();
+        var utc = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        validator.Validate(new GetAccountStatementQuery(Guid.NewGuid(), FromUtc: utc)).IsValid.Should().BeTrue();
+        validator.Validate(new GetAccountStatementQuery(Guid.NewGuid(), ToUtc: utc)).IsValid.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Utc, DateTimeKind.Local, nameof(GetAccountStatementQuery.ToUtc))]
+    [InlineData(DateTimeKind.Utc, DateTimeKind.Unspecified, nameof(GetAccountStatementQuery.ToUtc))]
+    [InlineData(DateTimeKind.Local, DateTimeKind.Utc, nameof(GetAccountStatementQuery.FromUtc))]
+    [InlineData(DateTimeKind.Unspecified, DateTimeKind.Utc, nameof(GetAccountStatementQuery.FromUtc))]
+    public void GetAccountStatementValidator_WhenCrossDateTimeKindBoundsProvided_ShouldRejectNonUtcBound(
+        DateTimeKind fromKind,
+        DateTimeKind toKind,
+        string expectedPropertyName)
+    {
+        var validator = new GetAccountStatementQueryValidator();
+        var from = new DateTime(2026, 5, 1, 0, 0, 0, fromKind);
+        var to = new DateTime(2026, 5, 2, 0, 0, 0, toKind);
+
+        var result = validator.Validate(new GetAccountStatementQuery(Guid.NewGuid(), FromUtc: from, ToUtc: to));
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().ContainSingle(e => e.PropertyName == expectedPropertyName);
     }
 
     #endregion
