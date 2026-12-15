@@ -3,7 +3,6 @@
 [![.NET 8.0](https://img.shields.io/badge/.NET-8.0-blue.svg)](https://dotnet.microsoft.com/download/dotnet/8.0)
 [![Clean Architecture](https://img.shields.io/badge/Architecture-Clean%20%2F%20DDD-emerald.svg)](https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html)
 [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL-336791.svg)](https://www.postgresql.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A robust, enterprise-grade **Core Banking Ledger** system built with **.NET 8**, **C#**, and **Entity Framework Core**. Designed using **Domain-Driven Design (DDD)** and **Clean Architecture**, this ledger guarantees immutable transaction tracking, strict balance invariants, multi-currency support, and race-condition prevention via optimistic concurrency control.
 
@@ -170,9 +169,3 @@ Configure your PostgreSQL connection string in `src/CoreBankingLedger.API/appset
   "AllowedHosts": "*"
 }
 ```
-
----
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
