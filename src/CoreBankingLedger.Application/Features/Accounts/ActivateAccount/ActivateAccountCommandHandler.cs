@@ -1,5 +1,6 @@
 using CoreBankingLedger.Application.Common.Messaging;
 using CoreBankingLedger.Application.Common.Results;
+using CoreBankingLedger.Application.Common.Telemetry;
 using CoreBankingLedger.Domain.Enums;
 using CoreBankingLedger.Domain.Exceptions;
 using CoreBankingLedger.Domain.Interfaces;
@@ -10,16 +11,19 @@ public sealed class ActivateAccountCommandHandler : ICommandHandler<ActivateAcco
 {
     private readonly IAccountRepository _accountRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ILedgerMetrics _ledgerMetrics;
 
     public ActivateAccountCommandHandler(
         IAccountRepository accountRepository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        ILedgerMetrics? ledgerMetrics = null)
     {
         ArgumentNullException.ThrowIfNull(accountRepository);
         ArgumentNullException.ThrowIfNull(unitOfWork);
 
         _accountRepository = accountRepository;
         _unitOfWork = unitOfWork;
+        _ledgerMetrics = ledgerMetrics ?? NullLedgerMetrics.Instance;
     }
 
     public async Task<Result<AccountDto>> Handle(
@@ -53,6 +57,7 @@ public sealed class ActivateAccountCommandHandler : ICommandHandler<ActivateAcco
         }
         catch (ConcurrencyException)
         {
+            _ledgerMetrics.RecordConcurrencyConflict(LedgerMetrics.OperationAccountLifecycle);
             return AccountErrors.ConcurrencyConflict(account.Id);
         }
 

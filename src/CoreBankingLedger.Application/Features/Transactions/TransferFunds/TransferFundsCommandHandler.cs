@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using CoreBankingLedger.Application.Common.Messaging;
 using CoreBankingLedger.Application.Common.Results;
+using CoreBankingLedger.Application.Common.Telemetry;
 using CoreBankingLedger.Domain.Entities;
 using CoreBankingLedger.Domain.Enums;
 using CoreBankingLedger.Domain.Exceptions;
@@ -16,12 +18,14 @@ public sealed class TransferFundsCommandHandler : ICommandHandler<TransferFundsC
     private readonly ITransactionRepository _transactionRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly Func<int, CancellationToken, Task> _retryDelayAsync;
+    private readonly ILedgerMetrics _ledgerMetrics;
 
     public TransferFundsCommandHandler(
         IAccountRepository accountRepository,
         ITransactionRepository transactionRepository,
-        IUnitOfWork unitOfWork)
-        : this(accountRepository, transactionRepository, unitOfWork, DefaultRetryDelayAsync)
+        IUnitOfWork unitOfWork,
+        ILedgerMetrics? ledgerMetrics = null)
+        : this(accountRepository, transactionRepository, unitOfWork, DefaultRetryDelayAsync, ledgerMetrics)
     {
     }
 
@@ -29,7 +33,8 @@ public sealed class TransferFundsCommandHandler : ICommandHandler<TransferFundsC
         IAccountRepository accountRepository,
         ITransactionRepository transactionRepository,
         IUnitOfWork unitOfWork,
-        Func<int, CancellationToken, Task> retryDelayAsync)
+        Func<int, CancellationToken, Task> retryDelayAsync,
+        ILedgerMetrics? ledgerMetrics = null)
     {
         ArgumentNullException.ThrowIfNull(accountRepository);
         ArgumentNullException.ThrowIfNull(transactionRepository);
@@ -40,6 +45,7 @@ public sealed class TransferFundsCommandHandler : ICommandHandler<TransferFundsC
         _transactionRepository = transactionRepository;
         _unitOfWork = unitOfWork;
         _retryDelayAsync = retryDelayAsync;
+        _ledgerMetrics = ledgerMetrics ?? NullLedgerMetrics.Instance;
     }
 
     public async Task<Result<TransactionDto>> Handle(
@@ -48,19 +54,38 @@ public sealed class TransferFundsCommandHandler : ICommandHandler<TransferFundsC
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        var startTimestamp = Stopwatch.GetTimestamp();
+        using var activity = _ledgerMetrics.StartActivity("ledger.transfer");
+        activity?.SetTag("transaction.type", LedgerMetrics.TransactionTypeTransfer);
+        activity?.SetTag("currency", request.Currency.ToString());
+
         var reference = request.Reference.Trim();
 
         // Step 1: Idempotency pre-check.
         var existingTransaction = await _transactionRepository.GetByReferenceAsync(reference, cancellationToken);
         if (existingTransaction is not null)
         {
-            return ResolveExistingTransfer(existingTransaction, request, reference);
+            var existingResult = ResolveExistingTransfer(existingTransaction, request, reference);
+            RecordTransferOutcome(
+                startTimestamp,
+                request.Currency,
+                existingResult.IsSuccess ? LedgerMetrics.OutcomeIdempotentReplay : LedgerMetrics.OutcomeFailed,
+                activity,
+                existingResult.IsFailure ? existingResult.Error.Code : null);
+            return existingResult;
         }
 
         // Step 2: Defensive self-transfer guard.
         if (request.SourceAccountId == request.DestinationAccountId)
         {
-            return TransactionErrors.SameAccountTransfer(request.SourceAccountId);
+            var sameAccountError = TransactionErrors.SameAccountTransfer(request.SourceAccountId);
+            RecordTransferOutcome(
+                startTimestamp,
+                request.Currency,
+                LedgerMetrics.OutcomeFailed,
+                activity,
+                sameAccountError.Code);
+            return sameAccountError;
         }
 
         // Step 3: Bounded optimistic concurrency retry loop (1 initial attempt + up to MaxConcurrencyRetries retries).
@@ -68,7 +93,7 @@ public sealed class TransferFundsCommandHandler : ICommandHandler<TransferFundsC
         {
             try
             {
-                return await _unitOfWork.ExecuteInTransactionAsync<Result<TransactionDto>>(
+                var result = await _unitOfWork.ExecuteInTransactionAsync<Result<TransactionDto>>(
                     async ct =>
                     {
                         var accounts = await _accountRepository.GetByIdsOrderedAsync(
@@ -135,12 +160,30 @@ public sealed class TransferFundsCommandHandler : ICommandHandler<TransferFundsC
                         return Result.Success(TransactionDto.FromEntity(transaction));
                     },
                     cancellationToken);
+
+                RecordTransferOutcome(
+                    startTimestamp,
+                    request.Currency,
+                    result.IsSuccess ? LedgerMetrics.OutcomeSucceeded : LedgerMetrics.OutcomeFailed,
+                    activity,
+                    result.IsFailure ? result.Error.Code : null);
+
+                return result;
             }
             catch (ConcurrencyException ex)
             {
+                _ledgerMetrics.RecordConcurrencyConflict(LedgerMetrics.OperationTransfer);
+
                 if (attempt > MaxConcurrencyRetries)
                 {
-                    return Result.Failure<TransactionDto>(TransactionErrors.ConcurrencyConflict(ex.EntityId));
+                    var conflictError = TransactionErrors.ConcurrencyConflict(ex.EntityId);
+                    RecordTransferOutcome(
+                        startTimestamp,
+                        request.Currency,
+                        LedgerMetrics.OutcomeFailed,
+                        activity,
+                        conflictError.Code);
+                    return Result.Failure<TransactionDto>(conflictError);
                 }
 
                 await _retryDelayAsync(attempt, cancellationToken);
@@ -150,11 +193,47 @@ public sealed class TransferFundsCommandHandler : ICommandHandler<TransferFundsC
                 var racedExisting = await _transactionRepository.GetByReferenceAsync(reference, cancellationToken);
                 if (racedExisting is not null)
                 {
-                    return ResolveExistingTransfer(racedExisting, request, reference);
+                    var racedResult = ResolveExistingTransfer(racedExisting, request, reference);
+                    RecordTransferOutcome(
+                        startTimestamp,
+                        request.Currency,
+                        racedResult.IsSuccess ? LedgerMetrics.OutcomeIdempotentReplay : LedgerMetrics.OutcomeFailed,
+                        activity,
+                        racedResult.IsFailure ? racedResult.Error.Code : null);
+                    return racedResult;
                 }
 
-                return TransactionErrors.DuplicateReference(reference);
+                var duplicateError = TransactionErrors.DuplicateReference(reference);
+                RecordTransferOutcome(
+                    startTimestamp,
+                    request.Currency,
+                    LedgerMetrics.OutcomeFailed,
+                    activity,
+                    duplicateError.Code);
+                return duplicateError;
             }
+        }
+    }
+
+    private void RecordTransferOutcome(
+        long startTimestamp,
+        Currency currency,
+        string outcome,
+        Activity? activity,
+        string? errorCode)
+    {
+        var elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
+        _ledgerMetrics.RecordTransaction(LedgerMetrics.TransactionTypeTransfer, currency, outcome);
+        _ledgerMetrics.RecordTransferDuration(elapsedMs, currency, outcome);
+        activity?.SetTag("transaction.outcome", outcome);
+
+        if (outcome == LedgerMetrics.OutcomeFailed)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error, errorCode);
+        }
+        else
+        {
+            activity?.SetStatus(ActivityStatusCode.Ok);
         }
     }
 

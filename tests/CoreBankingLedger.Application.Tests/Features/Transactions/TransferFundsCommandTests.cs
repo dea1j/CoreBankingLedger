@@ -1434,7 +1434,7 @@ public class TransferFundsCommandTests
         var actPublicAccRepo = () => new TransferFundsCommandHandler(null!, _transactionRepositoryMock.Object, _unitOfWorkMock.Object);
         var actPublicTxRepo = () => new TransferFundsCommandHandler(_accountRepositoryMock.Object, null!, _unitOfWorkMock.Object);
         var actPublicUow = () => new TransferFundsCommandHandler(_accountRepositoryMock.Object, _transactionRepositoryMock.Object, null!);
-        var actInternalDelay = () => new TransferFundsCommandHandler(_accountRepositoryMock.Object, _transactionRepositoryMock.Object, _unitOfWorkMock.Object, null!);
+        var actInternalDelay = () => new TransferFundsCommandHandler(_accountRepositoryMock.Object, _transactionRepositoryMock.Object, _unitOfWorkMock.Object, retryDelayAsync: null!);
 
         actPublicAccRepo.Should().Throw<ArgumentNullException>();
         actPublicTxRepo.Should().Throw<ArgumentNullException>();
