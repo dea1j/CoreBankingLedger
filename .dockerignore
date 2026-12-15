@@ -1,0 +1,39 @@
+# Version control & CI
+.git
+.gitignore
+.gitattributes
+.github
+
+# IDE & editor files
+.vs
+.vscode
+.idea
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Build & test outputs
+**/bin
+**/obj
+**/publish
+**/published
+**/TestResults
+**/coverage
+**/CoverageReport
+*.trx
+.testcontainers
+
+# Test projects (not needed in API runtime image)
+tests
+
+# Local environment & secrets (never bake into image)
+.env
+.env.*
+
+# Documentation & local orchestration files
+*.md
+Dockerfile*
+.dockerignore
+docker-compose.yml
+docker-compose.*.yml
