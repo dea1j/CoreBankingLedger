@@ -5,7 +5,9 @@ using CoreBankingLedger.API.Middleware;
 using CoreBankingLedger.API.Observability;
 using CoreBankingLedger.Application;
 using CoreBankingLedger.Infrastructure;
+using CoreBankingLedger.Infrastructure.Persistence;
 using CoreBankingLedger.Infrastructure.Persistence.Seeding;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -70,6 +72,17 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
+if (!string.IsNullOrWhiteSpace(defaultConnection)
+    && app.Configuration.GetValue<bool>("Database:AutoMigrateAndSeed"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var dbContext = scope.ServiceProvider.GetRequiredService<BankingDbContext>();
+    await dbContext.Database.MigrateAsync();
+
+    var seeder = scope.ServiceProvider.GetRequiredService<SystemAccountSeeder>();
+    await seeder.SeedAsync();
+}
+
 // Configure the HTTP request pipeline.
 app.UseObservability();
 
@@ -79,9 +92,13 @@ if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
+    app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 }
 
-app.UseHttpsRedirection();
+if (!app.Configuration.GetValue<bool>("DisableHttpsRedirection"))
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseAuthorization();
 
