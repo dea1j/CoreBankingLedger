@@ -1,9 +1,12 @@
 using System.Collections.ObjectModel;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using CoreBankingLedger.API.Controllers;
+using CoreBankingLedger.API.Security;
+using CoreBankingLedger.Application.Common.Interfaces;
 using CoreBankingLedger.Application.Common.Results;
 using CoreBankingLedger.Application.Features.Accounts;
 using CoreBankingLedger.Application.Features.Accounts.ActivateAccount;
@@ -22,8 +25,10 @@ using CoreBankingLedger.Application.Features.Transactions.TransferFunds;
 using CoreBankingLedger.Domain.Enums;
 using CoreBankingLedger.Domain.Interfaces;
 using CoreBankingLedger.Infrastructure.Persistence.Seeding;
+using CoreBankingLedger.Integration.Tests.Infrastructure;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -35,6 +40,8 @@ namespace CoreBankingLedger.Integration.Tests.Api;
 
 public class ApiControllersTests
 {
+    private static readonly TestJwtTokenGenerator TokenGenerator = new();
+
     #region Constructor Guards
 
     [Fact]
@@ -936,6 +943,12 @@ public class ApiControllersTests
         var transactionTypeSchema = schemas.GetProperty("TransactionType");
         transactionTypeSchema.GetProperty("type").GetString().Should().Be("string");
         transactionTypeSchema.GetProperty("enum").EnumerateArray().Select(e => e.GetString()).Should().Contain("Deposit");
+
+        var securitySchemes = root.GetProperty("components").GetProperty("securitySchemes");
+        var bearerScheme = securitySchemes.GetProperty(JwtBearerDefaults.AuthenticationScheme);
+        bearerScheme.GetProperty("type").GetString().Should().Be("http");
+        bearerScheme.GetProperty("scheme").GetString().Should().Be(JwtBearerDefaults.AuthenticationScheme);
+        bearerScheme.GetProperty("bearerFormat").GetString().Should().Be("JWT");
     }
 
     [Fact]
@@ -959,6 +972,7 @@ public class ApiControllersTests
         provider.GetRequiredService<ILedgerEntryRepository>().Should().NotBeNull();
         provider.GetRequiredService<IUnitOfWork>().Should().NotBeNull();
         provider.GetRequiredService<SystemAccountSeeder>().Should().NotBeNull();
+        provider.GetRequiredService<IAuditContextAccessor>().Should().BeOfType<HttpAuditContextAccessor>();
     }
 
     #endregion
@@ -973,6 +987,12 @@ public class ApiControllersTests
             .WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment(environment ?? Environments.Production);
+                builder.UseSetting("Authentication:Jwt:Issuer", TokenGenerator.Issuer);
+                builder.UseSetting("Authentication:Jwt:Audience", TokenGenerator.Audience);
+                builder.UseSetting("Authentication:Jwt:SigningKey", TokenGenerator.SigningKey);
+                builder.UseSetting("RateLimiting:Enabled", "true");
+                builder.UseSetting("RateLimiting:PermitLimit", "10000");
+                builder.UseSetting("RateLimiting:WindowSeconds", "60");
                 builder.ConfigureTestServices(services =>
                 {
                     services.RemoveAll<ISender>();
@@ -981,11 +1001,19 @@ public class ApiControllersTests
             });
     }
 
-    private static HttpClient CreateClient(WebApplicationFactory<Program> factory) =>
-        factory.CreateClient(new WebApplicationFactoryClientOptions
+    private static HttpClient CreateClient(WebApplicationFactory<Program> factory)
+    {
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
         });
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            JwtBearerDefaults.AuthenticationScheme,
+            TokenGenerator.CreateFullAccessToken("controller-test-actor"));
+
+        return client;
+    }
 
     private static async Task<JsonDocument> ParseJsonAsync(HttpResponseMessage response)
     {

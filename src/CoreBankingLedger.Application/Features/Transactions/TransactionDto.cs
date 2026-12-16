@@ -13,7 +13,9 @@ public sealed record TransactionDto(
     string? Metadata,
     DateTime ProcessedAtUtc,
     DateTime CreatedAtUtc,
-    IReadOnlyList<LedgerEntryDto> LedgerEntries)
+    IReadOnlyList<LedgerEntryDto> LedgerEntries,
+    string? ActorId = null,
+    string? CorrelationId = null)
 {
     public static TransactionDto FromEntity(Transaction transaction)
     {
@@ -36,6 +38,8 @@ public sealed record TransactionDto(
             transaction.Metadata,
             transaction.ProcessedAtUtc,
             transaction.CreatedAtUtc,
-            entries);
+            entries,
+            transaction.ActorId,
+            transaction.CorrelationId);
     }
 }

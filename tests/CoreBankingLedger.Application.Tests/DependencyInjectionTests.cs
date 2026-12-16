@@ -57,11 +57,13 @@ public class DependencyInjectionTests
         var sender = sp.GetRequiredService<ISender>();
         var mediator = sp.GetRequiredService<IMediator>();
         var generator = sp.GetRequiredService<IAccountNumberGenerator>();
+        var auditAccessor = sp.GetRequiredService<IAuditContextAccessor>();
         var behaviors = sp.GetServices<IPipelineBehavior<SampleCreateEntryCommand, Result<Guid>>>().ToList();
 
         sender.Should().NotBeNull();
         mediator.Should().NotBeNull();
         generator.Should().BeOfType<AccountNumberGenerator>();
+        auditAccessor.Should().BeSameAs(NullAuditContextAccessor.Instance);
         behaviors.Should().ContainSingle(b => b is ValidationBehavior<SampleCreateEntryCommand, Result<Guid>>);
     }
 

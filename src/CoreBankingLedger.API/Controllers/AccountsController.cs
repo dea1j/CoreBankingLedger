@@ -1,5 +1,6 @@
 using CoreBankingLedger.API.Contracts.Accounts;
 using CoreBankingLedger.API.Extensions;
+using CoreBankingLedger.API.Security;
 using CoreBankingLedger.Application.Features.Accounts;
 using CoreBankingLedger.Application.Features.Accounts.ActivateAccount;
 using CoreBankingLedger.Application.Features.Accounts.CreateAccount;
@@ -9,7 +10,9 @@ using CoreBankingLedger.Application.Features.Accounts.GetAccountByNumber;
 using CoreBankingLedger.Application.Features.Accounts.GetUserAccounts;
 using CoreBankingLedger.Application.Features.Transactions.GetAccountStatement;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace CoreBankingLedger.API.Controllers;
 
@@ -27,10 +30,15 @@ public sealed class AccountsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = LedgerPolicies.Write)]
+    [EnableRateLimiting(RateLimitingOptions.WritePolicyName)]
     [ProducesResponseType(typeof(AccountDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests, ResultExtensions.ProblemJsonContentType)]
     public async Task<IActionResult> Create(
         [FromBody] CreateAccountRequest request,
         CancellationToken cancellationToken)
@@ -48,8 +56,11 @@ public sealed class AccountsController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
+    [Authorize(Policy = LedgerPolicies.Read)]
     [ProducesResponseType(typeof(AccountDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, ResultExtensions.ProblemJsonContentType)]
     public async Task<IActionResult> GetById(
         Guid id,
@@ -63,8 +74,11 @@ public sealed class AccountsController : ControllerBase
     }
 
     [HttpGet("by-number/{accountNumber}")]
+    [Authorize(Policy = LedgerPolicies.Read)]
     [ProducesResponseType(typeof(AccountDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, ResultExtensions.ProblemJsonContentType)]
     public async Task<IActionResult> GetByNumber(
         string accountNumber,
@@ -78,8 +92,11 @@ public sealed class AccountsController : ControllerBase
     }
 
     [HttpGet("by-user/{userId:guid}")]
+    [Authorize(Policy = LedgerPolicies.Read)]
     [ProducesResponseType(typeof(IReadOnlyList<AccountDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ResultExtensions.ProblemJsonContentType)]
     public async Task<IActionResult> GetByUser(
         Guid userId,
         CancellationToken cancellationToken)
@@ -92,8 +109,11 @@ public sealed class AccountsController : ControllerBase
     }
 
     [HttpGet("{id:guid}/statement")]
+    [Authorize(Policy = LedgerPolicies.Read)]
     [ProducesResponseType(typeof(AccountStatementDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, ResultExtensions.ProblemJsonContentType)]
     public async Task<IActionResult> GetStatement(
         Guid id,
@@ -118,11 +138,16 @@ public sealed class AccountsController : ControllerBase
     }
 
     [HttpPost("{id:guid}/deactivate")]
+    [Authorize(Policy = LedgerPolicies.Admin)]
+    [EnableRateLimiting(RateLimitingOptions.WritePolicyName)]
     [ProducesResponseType(typeof(AccountDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests, ResultExtensions.ProblemJsonContentType)]
     public async Task<IActionResult> Deactivate(
         Guid id,
         CancellationToken cancellationToken)
@@ -135,11 +160,16 @@ public sealed class AccountsController : ControllerBase
     }
 
     [HttpPost("{id:guid}/activate")]
+    [Authorize(Policy = LedgerPolicies.Admin)]
+    [EnableRateLimiting(RateLimitingOptions.WritePolicyName)]
     [ProducesResponseType(typeof(AccountDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests, ResultExtensions.ProblemJsonContentType)]
     public async Task<IActionResult> Activate(
         Guid id,
         CancellationToken cancellationToken)

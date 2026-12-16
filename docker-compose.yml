@@ -34,6 +34,12 @@ services:
       - Database__AutoMigrateAndSeed=${Database__AutoMigrateAndSeed:-true}
       - DisableHttpsRedirection=true
       - ConnectionStrings__DefaultConnection
+      - Authentication__Jwt__Issuer=${Authentication__Jwt__Issuer:-CoreBankingLedger}
+      - Authentication__Jwt__Audience=${Authentication__Jwt__Audience:-CoreBankingLedger.API}
+      - Authentication__Jwt__SigningKey
+      - RateLimiting__Enabled=${RateLimiting__Enabled:-true}
+      - RateLimiting__PermitLimit=${RateLimiting__PermitLimit:-100}
+      - RateLimiting__WindowSeconds=${RateLimiting__WindowSeconds:-60}
 
 volumes:
   corebanking_pgdata:

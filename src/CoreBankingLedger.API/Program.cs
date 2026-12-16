@@ -3,10 +3,12 @@ using CoreBankingLedger.API.Extensions;
 using CoreBankingLedger.API.Filters;
 using CoreBankingLedger.API.Middleware;
 using CoreBankingLedger.API.Observability;
+using CoreBankingLedger.API.Security;
 using CoreBankingLedger.Application;
 using CoreBankingLedger.Infrastructure;
 using CoreBankingLedger.Infrastructure.Persistence;
 using CoreBankingLedger.Infrastructure.Persistence.Seeding;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 
@@ -16,6 +18,7 @@ builder.AddObservability();
 
 // Add services to the container.
 builder.Services.AddApplication();
+builder.AddLedgerSecurity();
 
 var defaultConnection = builder.Configuration.GetConnectionString("DefaultConnection");
 if (!string.IsNullOrWhiteSpace(defaultConnection))
@@ -68,6 +71,27 @@ builder.Services.AddSwaggerGen(options =>
         Description = "Double-entry core banking ledger REST API supporting account lifecycle management, "
             + "atomic deposits, withdrawals, peer-to-peer transfers, statements, and idempotent transaction processing via the Idempotency-Key header."
     });
+
+    var bearerScheme = new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Description = "Enter a JWT Bearer token (e.g., Bearer {token}).",
+        In = ParameterLocation.Header,
+        Type = SecuritySchemeType.Http,
+        Scheme = JwtBearerDefaults.AuthenticationScheme,
+        BearerFormat = "JWT",
+        Reference = new OpenApiReference
+        {
+            Type = ReferenceType.SecurityScheme,
+            Id = JwtBearerDefaults.AuthenticationScheme
+        }
+    };
+
+    options.AddSecurityDefinition(JwtBearerDefaults.AuthenticationScheme, bearerScheme);
+    options.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        [bearerScheme] = Array.Empty<string>()
+    });
 });
 
 var app = builder.Build();
@@ -100,7 +124,9 @@ if (!app.Configuration.GetValue<bool>("DisableHttpsRedirection"))
     app.UseHttpsRedirection();
 }
 
+app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.UseMiddleware<IdempotencyMiddleware>();
 

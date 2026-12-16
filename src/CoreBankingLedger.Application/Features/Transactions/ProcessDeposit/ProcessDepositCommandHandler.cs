@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CoreBankingLedger.Application.Common.Interfaces;
 using CoreBankingLedger.Application.Common.Messaging;
 using CoreBankingLedger.Application.Common.Results;
 using CoreBankingLedger.Application.Common.Telemetry;
@@ -16,12 +17,14 @@ public sealed class ProcessDepositCommandHandler : ICommandHandler<ProcessDeposi
     private readonly ITransactionRepository _transactionRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILedgerMetrics _ledgerMetrics;
+    private readonly IAuditContextAccessor _auditContextAccessor;
 
     public ProcessDepositCommandHandler(
         IAccountRepository accountRepository,
         ITransactionRepository transactionRepository,
         IUnitOfWork unitOfWork,
-        ILedgerMetrics? ledgerMetrics = null)
+        ILedgerMetrics? ledgerMetrics = null,
+        IAuditContextAccessor? auditContextAccessor = null)
     {
         ArgumentNullException.ThrowIfNull(accountRepository);
         ArgumentNullException.ThrowIfNull(transactionRepository);
@@ -31,6 +34,7 @@ public sealed class ProcessDepositCommandHandler : ICommandHandler<ProcessDeposi
         _transactionRepository = transactionRepository;
         _unitOfWork = unitOfWork;
         _ledgerMetrics = ledgerMetrics ?? NullLedgerMetrics.Instance;
+        _auditContextAccessor = auditContextAccessor ?? NullAuditContextAccessor.Instance;
     }
 
     public async Task<Result<TransactionDto>> Handle(
@@ -122,7 +126,9 @@ public sealed class ProcessDepositCommandHandler : ICommandHandler<ProcessDeposi
                         settlementAccount,
                         request.Amount,
                         request.Description,
-                        request.Metadata);
+                        request.Metadata,
+                        _auditContextAccessor.ActorId,
+                        _auditContextAccessor.CorrelationId);
 
                     _transactionRepository.Add(transaction);
                     _accountRepository.Update(customerAccount);
