@@ -86,6 +86,26 @@ public class EfCoreSchemaHardeningTests
         Assert.NotNull(metadataProperty);
         metadataProperty.GetColumnType(table).Should().Be("jsonb");
 
+        var actorIdProperty = entityType.FindProperty(nameof(Transaction.ActorId));
+        Assert.NotNull(actorIdProperty);
+        actorIdProperty.IsNullable.Should().BeTrue();
+        actorIdProperty.GetMaxLength().Should().Be(128);
+
+        var correlationIdProperty = entityType.FindProperty(nameof(Transaction.CorrelationId));
+        Assert.NotNull(correlationIdProperty);
+        correlationIdProperty.IsNullable.Should().BeTrue();
+        correlationIdProperty.GetMaxLength().Should().Be(128);
+
+        var actorIdIndex = entityType.GetIndexes()
+            .SingleOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(new[] { nameof(Transaction.ActorId) }));
+        Assert.NotNull(actorIdIndex);
+        actorIdIndex.IsUnique.Should().BeFalse();
+
+        var correlationIdIndex = entityType.GetIndexes()
+            .SingleOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(new[] { nameof(Transaction.CorrelationId) }));
+        Assert.NotNull(correlationIdIndex);
+        correlationIdIndex.IsUnique.Should().BeFalse();
+
         var referenceIndex = entityType.GetIndexes()
             .SingleOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(new[] { nameof(Transaction.Reference) }));
         Assert.NotNull(referenceIndex);
@@ -220,6 +240,7 @@ public class EfCoreSchemaHardeningTests
             context.Model.FindEntityType(typeof(IdempotencyRecord)).Should().NotBeNull();
             context.Database.GetMigrations().Should().ContainSingle(m => m.EndsWith("_InitialCreate", StringComparison.Ordinal));
             context.Database.GetMigrations().Should().ContainSingle(m => m.EndsWith("_AddIdempotencyRecords", StringComparison.Ordinal));
+            context.Database.GetMigrations().Should().ContainSingle(m => m.EndsWith("_AddTransactionAuditContext", StringComparison.Ordinal));
         }
         finally
         {

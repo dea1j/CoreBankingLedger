@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CoreBankingLedger.Application.Common.Interfaces;
 using CoreBankingLedger.Application.Common.Messaging;
 using CoreBankingLedger.Application.Common.Results;
 using CoreBankingLedger.Application.Common.Telemetry;
@@ -19,13 +20,15 @@ public sealed class TransferFundsCommandHandler : ICommandHandler<TransferFundsC
     private readonly IUnitOfWork _unitOfWork;
     private readonly Func<int, CancellationToken, Task> _retryDelayAsync;
     private readonly ILedgerMetrics _ledgerMetrics;
+    private readonly IAuditContextAccessor _auditContextAccessor;
 
     public TransferFundsCommandHandler(
         IAccountRepository accountRepository,
         ITransactionRepository transactionRepository,
         IUnitOfWork unitOfWork,
-        ILedgerMetrics? ledgerMetrics = null)
-        : this(accountRepository, transactionRepository, unitOfWork, DefaultRetryDelayAsync, ledgerMetrics)
+        ILedgerMetrics? ledgerMetrics = null,
+        IAuditContextAccessor? auditContextAccessor = null)
+        : this(accountRepository, transactionRepository, unitOfWork, DefaultRetryDelayAsync, ledgerMetrics, auditContextAccessor)
     {
     }
 
@@ -34,7 +37,8 @@ public sealed class TransferFundsCommandHandler : ICommandHandler<TransferFundsC
         ITransactionRepository transactionRepository,
         IUnitOfWork unitOfWork,
         Func<int, CancellationToken, Task> retryDelayAsync,
-        ILedgerMetrics? ledgerMetrics = null)
+        ILedgerMetrics? ledgerMetrics = null,
+        IAuditContextAccessor? auditContextAccessor = null)
     {
         ArgumentNullException.ThrowIfNull(accountRepository);
         ArgumentNullException.ThrowIfNull(transactionRepository);
@@ -46,6 +50,7 @@ public sealed class TransferFundsCommandHandler : ICommandHandler<TransferFundsC
         _unitOfWork = unitOfWork;
         _retryDelayAsync = retryDelayAsync;
         _ledgerMetrics = ledgerMetrics ?? NullLedgerMetrics.Instance;
+        _auditContextAccessor = auditContextAccessor ?? NullAuditContextAccessor.Instance;
     }
 
     public async Task<Result<TransactionDto>> Handle(
@@ -146,7 +151,9 @@ public sealed class TransferFundsCommandHandler : ICommandHandler<TransferFundsC
                             destinationAccount,
                             request.Amount,
                             request.Description,
-                            request.Metadata);
+                            request.Metadata,
+                            _auditContextAccessor.ActorId,
+                            _auditContextAccessor.CorrelationId);
 
                         _transactionRepository.Add(transaction);
 

@@ -12,6 +12,8 @@ public class Transaction : BaseEntity
     public Currency Currency { get; private set; }
     public string? Description { get; private set; }
     public string? Metadata { get; private set; }
+    public string? ActorId { get; private set; }
+    public string? CorrelationId { get; private set; }
     public DateTime ProcessedAtUtc { get; private set; }
 
     private readonly List<LedgerEntry> _ledgerEntries = new();
@@ -24,7 +26,9 @@ public class Transaction : BaseEntity
         decimal amount,
         Currency currency,
         string? description = null,
-        string? metadata = null)
+        string? metadata = null,
+        string? actorId = null,
+        string? correlationId = null)
     {
         ValidateTransactionCreation(reference, amount);
 
@@ -36,6 +40,8 @@ public class Transaction : BaseEntity
             Currency = currency,
             Description = description,
             Metadata = metadata,
+            ActorId = NormalizeAuditValue(actorId),
+            CorrelationId = NormalizeAuditValue(correlationId),
             ProcessedAtUtc = DateTime.UtcNow
         };
     }
@@ -45,7 +51,9 @@ public class Transaction : BaseEntity
         decimal amount,
         Currency currency,
         string? description = null,
-        string? metadata = null)
+        string? metadata = null,
+        string? actorId = null,
+        string? correlationId = null)
     {
         ValidateTransactionCreation(reference, amount);
 
@@ -57,6 +65,8 @@ public class Transaction : BaseEntity
             Currency = currency,
             Description = description,
             Metadata = metadata,
+            ActorId = NormalizeAuditValue(actorId),
+            CorrelationId = NormalizeAuditValue(correlationId),
             ProcessedAtUtc = DateTime.UtcNow
         };
     }
@@ -66,7 +76,9 @@ public class Transaction : BaseEntity
         decimal amount,
         Currency currency,
         string? description = null,
-        string? metadata = null)
+        string? metadata = null,
+        string? actorId = null,
+        string? correlationId = null)
     {
         ValidateTransactionCreation(reference, amount);
 
@@ -78,6 +90,8 @@ public class Transaction : BaseEntity
             Currency = currency,
             Description = description,
             Metadata = metadata,
+            ActorId = NormalizeAuditValue(actorId),
+            CorrelationId = NormalizeAuditValue(correlationId),
             ProcessedAtUtc = DateTime.UtcNow
         };
     }
@@ -129,4 +143,7 @@ public class Transaction : BaseEntity
         if (amount <= 0)
             throw new ArgumentException("Transaction amount must be positive.", nameof(amount));
     }
+
+    private static string? NormalizeAuditValue(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

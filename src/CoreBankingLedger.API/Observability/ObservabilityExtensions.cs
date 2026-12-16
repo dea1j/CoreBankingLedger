@@ -127,13 +127,13 @@ public static class ObservabilityExtensions
         {
             Predicate = _ => false,
             ResponseWriter = WriteHealthCheckResponseAsync
-        });
+        }).AllowAnonymous();
 
         app.MapHealthChecks(ReadinessEndpointPath, new HealthCheckOptions
         {
             Predicate = registration => registration.Tags.Contains(ReadinessTag, StringComparer.OrdinalIgnoreCase),
             ResponseWriter = WriteHealthCheckResponseAsync
-        });
+        }).AllowAnonymous();
 
         return app;
     }

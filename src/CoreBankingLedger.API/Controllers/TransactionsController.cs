@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CoreBankingLedger.API.Contracts.Transactions;
 using CoreBankingLedger.API.Extensions;
+using CoreBankingLedger.API.Security;
 using CoreBankingLedger.Application.Common.Results;
 using CoreBankingLedger.Application.Features.Transactions;
 using CoreBankingLedger.Application.Features.Transactions.GetTransactionById;
@@ -9,7 +10,9 @@ using CoreBankingLedger.Application.Features.Transactions.ProcessDeposit;
 using CoreBankingLedger.Application.Features.Transactions.ProcessWithdrawal;
 using CoreBankingLedger.Application.Features.Transactions.TransferFunds;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace CoreBankingLedger.API.Controllers;
 
@@ -29,11 +32,16 @@ public sealed class TransactionsController : ControllerBase
     }
 
     [HttpPost("deposits")]
+    [Authorize(Policy = LedgerPolicies.Write)]
+    [EnableRateLimiting(RateLimitingOptions.WritePolicyName)]
     [ProducesResponseType(typeof(TransactionDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests, ResultExtensions.ProblemJsonContentType)]
     public async Task<IActionResult> Deposit(
         [FromBody] DepositRequest request,
         [FromHeader(Name = IdempotencyKeyHeaderName)] string? idempotencyKey = null,
@@ -60,11 +68,16 @@ public sealed class TransactionsController : ControllerBase
     }
 
     [HttpPost("withdrawals")]
+    [Authorize(Policy = LedgerPolicies.Write)]
+    [EnableRateLimiting(RateLimitingOptions.WritePolicyName)]
     [ProducesResponseType(typeof(TransactionDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests, ResultExtensions.ProblemJsonContentType)]
     public async Task<IActionResult> Withdraw(
         [FromBody] WithdrawalRequest request,
         [FromHeader(Name = IdempotencyKeyHeaderName)] string? idempotencyKey = null,
@@ -91,11 +104,16 @@ public sealed class TransactionsController : ControllerBase
     }
 
     [HttpPost("transfers")]
+    [Authorize(Policy = LedgerPolicies.Write)]
+    [EnableRateLimiting(RateLimitingOptions.WritePolicyName)]
     [ProducesResponseType(typeof(TransactionDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests, ResultExtensions.ProblemJsonContentType)]
     public async Task<IActionResult> Transfer(
         [FromBody] TransferRequest request,
         [FromHeader(Name = IdempotencyKeyHeaderName)] string? idempotencyKey = null,
@@ -123,8 +141,11 @@ public sealed class TransactionsController : ControllerBase
     }
 
     [HttpGet("by-id/{id:guid}")]
+    [Authorize(Policy = LedgerPolicies.Read)]
     [ProducesResponseType(typeof(TransactionDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, ResultExtensions.ProblemJsonContentType)]
     public async Task<IActionResult> GetById(
         Guid id,
@@ -138,8 +159,11 @@ public sealed class TransactionsController : ControllerBase
     }
 
     [HttpGet("{reference}")]
+    [Authorize(Policy = LedgerPolicies.Read)]
     [ProducesResponseType(typeof(TransactionDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ResultExtensions.ProblemJsonContentType)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ResultExtensions.ProblemJsonContentType)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, ResultExtensions.ProblemJsonContentType)]
     public async Task<IActionResult> GetByReference(
         string reference,

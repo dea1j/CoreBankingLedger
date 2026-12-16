@@ -42,6 +42,18 @@ public class TransactionConfiguration : IEntityTypeConfiguration<Transaction>
             .HasColumnType("jsonb")
             .IsRequired(false);
 
+        builder.Property(t => t.ActorId)
+            .HasMaxLength(128)
+            .IsRequired(false);
+
+        builder.HasIndex(t => t.ActorId);
+
+        builder.Property(t => t.CorrelationId)
+            .HasMaxLength(128)
+            .IsRequired(false);
+
+        builder.HasIndex(t => t.CorrelationId);
+
         builder.Property(t => t.ProcessedAtUtc)
             .IsRequired();
 

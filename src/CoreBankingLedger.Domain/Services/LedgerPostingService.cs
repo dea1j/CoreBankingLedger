@@ -12,7 +12,9 @@ public static class LedgerPostingService
         Account systemSettlementAccount,
         decimal amount,
         string? description = null,
-        string? metadata = null)
+        string? metadata = null,
+        string? actorId = null,
+        string? correlationId = null)
     {
         ArgumentNullException.ThrowIfNull(customerAccount);
         ArgumentNullException.ThrowIfNull(systemSettlementAccount);
@@ -28,7 +30,9 @@ public static class LedgerPostingService
             amount,
             customerAccount.Currency,
             description,
-            metadata);
+            metadata,
+            actorId,
+            correlationId);
 
         transaction.ApplyDebit(systemSettlementAccount, amount);
         transaction.ApplyCredit(customerAccount, amount);
@@ -43,7 +47,9 @@ public static class LedgerPostingService
         Account systemSettlementAccount,
         decimal amount,
         string? description = null,
-        string? metadata = null)
+        string? metadata = null,
+        string? actorId = null,
+        string? correlationId = null)
     {
         ArgumentNullException.ThrowIfNull(customerAccount);
         ArgumentNullException.ThrowIfNull(systemSettlementAccount);
@@ -59,7 +65,9 @@ public static class LedgerPostingService
             amount,
             customerAccount.Currency,
             description,
-            metadata);
+            metadata,
+            actorId,
+            correlationId);
 
         transaction.ApplyDebit(customerAccount, amount);
         transaction.ApplyCredit(systemSettlementAccount, amount);
@@ -74,7 +82,9 @@ public static class LedgerPostingService
         Account destinationAccount,
         decimal amount,
         string? description = null,
-        string? metadata = null)
+        string? metadata = null,
+        string? actorId = null,
+        string? correlationId = null)
     {
         ArgumentNullException.ThrowIfNull(sourceAccount);
         ArgumentNullException.ThrowIfNull(destinationAccount);
@@ -89,7 +99,9 @@ public static class LedgerPostingService
             amount,
             sourceAccount.Currency,
             description,
-            metadata);
+            metadata,
+            actorId,
+            correlationId);
 
         transaction.ApplyDebit(sourceAccount, amount);
         transaction.ApplyCredit(destinationAccount, amount);
