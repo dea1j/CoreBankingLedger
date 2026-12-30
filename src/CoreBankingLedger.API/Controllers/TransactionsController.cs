@@ -9,12 +9,14 @@ using CoreBankingLedger.Application.Features.Transactions.GetTransactionByRefere
 using CoreBankingLedger.Application.Features.Transactions.ProcessDeposit;
 using CoreBankingLedger.Application.Features.Transactions.ProcessWithdrawal;
 using CoreBankingLedger.Application.Features.Transactions.TransferFunds;
+using CoreBankingLedger.Application.Features.Transactions.ReverseTransaction;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace CoreBankingLedger.API.Controllers;
+
 
 [ApiController]
 [Route("api/v1/transactions")]
@@ -31,7 +33,7 @@ public sealed class TransactionsController : ControllerBase
         _sender = sender;
     }
 
-    [HttpPost("deposits")]
+[HttpPost("deposits")]
     [Authorize(Policy = LedgerPolicies.Write)]
     [EnableRateLimiting(RateLimitingOptions.WritePolicyName)]
     [ProducesResponseType(typeof(TransactionDto), StatusCodes.Status201Created)]
@@ -137,6 +139,47 @@ public sealed class TransactionsController : ControllerBase
 
         return result.IsSuccess
             ? CreatedAtAction(nameof(GetByReference), new { reference = result.Value.Reference }, result.Value)
+            : result.ToProblemActionResult(HttpContext);
+    }
+
+    [HttpPost("{transactionId:guid}/reversals")]
+    [Authorize(Policy = LedgerPolicies.Write)]
+    [EnableRateLimiting(RateLimitingOptions.WritePolicyName)]
+    [ProducesResponseType(typeof(TransactionDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> Reverse(
+    Guid transactionId,
+    [FromBody] ReverseTransactionRequest request,
+    [FromHeader(Name = IdempotencyKeyHeaderName)] string? idempotencyKey = null,
+    CancellationToken cancellationToken = default)
+    {
+        if (!TryResolveReference(
+            idempotencyKey,
+            request.Reference,
+            out var reference,
+            out var errorResult))
+        {
+            return errorResult!;
+        }
+
+        var command = new ReverseTransactionCommand(
+            transactionId,
+            reference,
+            request.Description);
+
+        var result = await _sender.Send(command, cancellationToken);
+
+        return result.IsSuccess
+            ? CreatedAtAction(
+                nameof(GetByReference),
+                new { reference = result.Value.Reference },
+                result.Value)
             : result.ToProblemActionResult(HttpContext);
     }
 

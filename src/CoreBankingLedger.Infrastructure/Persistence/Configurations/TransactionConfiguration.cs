@@ -1,3 +1,4 @@
+
 using CoreBankingLedger.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -64,6 +65,15 @@ public class TransactionConfiguration : IEntityTypeConfiguration<Transaction>
         builder.HasIndex(t => t.ProcessedAtUtc);
 
         builder.HasIndex(t => new { t.Type, t.ProcessedAtUtc });
+
+        // Only reversal transactions have an OriginalTransactionId.
+        // PostgreSQL allows only one reversal for each original transaction.
+        builder.Property(t => t.OriginalTransactionId)
+            .IsRequired(false);
+
+        builder.HasIndex(t => t.OriginalTransactionId)
+            .IsUnique()
+            .HasFilter("\"OriginalTransactionId\" IS NOT NULL");
 
         builder.Navigation(t => t.LedgerEntries)
             .UsePropertyAccessMode(PropertyAccessMode.Field);

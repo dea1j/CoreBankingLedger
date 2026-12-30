@@ -1,12 +1,12 @@
-services:
+﻿services:
   postgres:
     container_name: corebanking-postgres
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      - POSTGRES_DB=${POSTGRES_DB:-core_banking_ledger}
-      - POSTGRES_USER
-      - POSTGRES_PASSWORD
+      POSTGRES_DB: ${POSTGRES_DB:-core_banking_ledger}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     ports:
       - "${POSTGRES_PORT:-5433}:5432"
     volumes:
@@ -15,7 +15,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
       start_period: 10s
 
   api:
@@ -30,16 +30,17 @@ services:
     ports:
       - "${API_PORT:-5187}:8080"
     environment:
-      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
-      - Database__AutoMigrateAndSeed=${Database__AutoMigrateAndSeed:-true}
-      - DisableHttpsRedirection=true
-      - ConnectionStrings__DefaultConnection
-      - Authentication__Jwt__Issuer=${Authentication__Jwt__Issuer:-CoreBankingLedger}
-      - Authentication__Jwt__Audience=${Authentication__Jwt__Audience:-CoreBankingLedger.API}
-      - Authentication__Jwt__SigningKey
-      - RateLimiting__Enabled=${RateLimiting__Enabled:-true}
-      - RateLimiting__PermitLimit=${RateLimiting__PermitLimit:-100}
-      - RateLimiting__WindowSeconds=${RateLimiting__WindowSeconds:-60}
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_URLS: http://+:8080
+      DisableHttpsRedirection: "true"
+      Database__AutoMigrateAndSeed: ${Database__AutoMigrateAndSeed:-true}
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-core_banking_ledger};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      Authentication__Jwt__Issuer: ${Authentication__Jwt__Issuer:-CoreBankingLedger}
+      Authentication__Jwt__Audience: ${Authentication__Jwt__Audience:-CoreBankingLedger.API}
+      Authentication__Jwt__SigningKey: ${Authentication__Jwt__SigningKey:?JWT signing key is required}
+      RateLimiting__Enabled: ${RateLimiting__Enabled:-true}
+      RateLimiting__PermitLimit: ${RateLimiting__PermitLimit:-100}
+      RateLimiting__WindowSeconds: ${RateLimiting__WindowSeconds:-60}
 
 volumes:
   corebanking_pgdata:

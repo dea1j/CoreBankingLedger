@@ -1,3 +1,4 @@
+
 using System.Globalization;
 using CoreBankingLedger.Application.Common.Results;
 using CoreBankingLedger.Domain.Enums;
@@ -26,6 +27,11 @@ public static class TransactionErrors
             "Transaction.SystemAccountNotFound",
             $"System settlement account for currency '{currency}' was not found.");
 
+    public static Error FeeRevenueAccountNotFound(Currency currency) =>
+        Error.NotFound(
+            "Transaction.FeeRevenueAccountNotFound",
+            $"Fee revenue account for currency '{currency}' was not found.");
+
     public static Error CurrencyMismatch(Currency expected, Currency actual) =>
         Error.BusinessRule(
             "Transaction.CurrencyMismatch",
@@ -41,7 +47,10 @@ public static class TransactionErrors
             "Transaction.InvalidAccountType",
             $"Account '{accountId}' has type '{actualType}', which is not permitted for this operation.");
 
-    public static Error InsufficientFunds(Guid accountId, decimal requestedAmount, decimal availableBalance) =>
+    public static Error InsufficientFunds(
+        Guid accountId,
+        decimal requestedAmount,
+        decimal availableBalance) =>
         Error.BusinessRule(
             "Transaction.InsufficientFunds",
             string.Create(
@@ -67,4 +76,19 @@ public static class TransactionErrors
         Error.Conflict(
             "Transaction.ConcurrencyConflict",
             $"Entity '{entityId}' was modified concurrently by another operation. Please retry.");
+
+    public static Error AlreadyReversed(Guid transactionId) =>
+        Error.Conflict(
+            "Transaction.AlreadyReversed",
+            $"Transaction '{transactionId}' has already been reversed.");
+
+    public static Error CannotReverseReversal(Guid transactionId) =>
+        Error.BusinessRule(
+            "Transaction.CannotReverseReversal",
+            $"Reversal transaction '{transactionId}' cannot be reversed.");
+
+    public static Error InvalidReversal(Guid transactionId, string reason) =>
+        Error.BusinessRule(
+            "Transaction.InvalidReversal",
+            $"Transaction '{transactionId}' cannot be reversed: {reason}");
 }

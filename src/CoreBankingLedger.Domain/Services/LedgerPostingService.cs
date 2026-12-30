@@ -76,6 +76,57 @@ public static class LedgerPostingService
         return transaction;
     }
 
+
+    public static Transaction PostFee(
+        string reference,
+        Account customerAccount,
+        Account feeRevenueAccount,
+        decimal amount,
+        string? description = null,
+        string? metadata = null,
+        string? actorId = null,
+        string? correlationId = null)
+    {
+        ArgumentNullException.ThrowIfNull(customerAccount);
+        ArgumentNullException.ThrowIfNull(feeRevenueAccount);
+
+        ValidateCommonInputs(reference, amount);
+        ValidateDistinctAccounts(customerAccount, feeRevenueAccount);
+
+        if (customerAccount.Type != AccountType.Customer)
+            throw new InvalidTransferException(
+                "Fee debit account must be a customer account.");
+
+        if (feeRevenueAccount.Type != AccountType.FeeRevenue)
+            throw new InvalidTransferException(
+                "Fee credit account must be a fee revenue account.");
+
+        ValidateMatchingCurrencies(
+            customerAccount.Currency,
+            feeRevenueAccount.Currency);
+
+        ValidatePostingEligibility(
+            debitAccount: customerAccount,
+            creditAccount: feeRevenueAccount,
+            amount);
+
+        var transaction = Transaction.CreateFee(
+            reference,
+            amount,
+            customerAccount.Currency,
+            description,
+            metadata,
+            actorId,
+            correlationId);
+
+        transaction.ApplyDebit(customerAccount, amount);
+        transaction.ApplyCredit(feeRevenueAccount, amount);
+        transaction.EnsureBalanced();
+
+        return transaction;
+    }
+
+
     public static Transaction PostTransfer(
         string reference,
         Account sourceAccount,

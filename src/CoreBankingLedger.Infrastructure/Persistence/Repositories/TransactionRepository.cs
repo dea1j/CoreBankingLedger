@@ -1,3 +1,4 @@
+
 using CoreBankingLedger.Domain.Entities;
 using CoreBankingLedger.Domain.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -20,21 +21,51 @@ public class TransactionRepository : ITransactionRepository
         _dbContext.Transactions.Add(transaction);
     }
 
-    public Task<Transaction?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    public Task<Transaction?> GetByIdAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
     {
         return _dbContext.Transactions
             .AsNoTracking()
             .Include(t => t.LedgerEntries)
-            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(
+                t => t.Id == id,
+                cancellationToken);
+    }
+    public async Task<bool> ExistsReversalAsync(
+    Guid originalTransactionId,
+    CancellationToken cancellationToken = default)
+    {
+        return await _dbContext.Transactions
+            .AnyAsync(
+                t => t.OriginalTransactionId == originalTransactionId,
+                cancellationToken);
     }
 
-    public Task<Transaction?> GetByReferenceAsync(string reference, CancellationToken cancellationToken = default)
+    public Task<Transaction?> GetByReferenceAsync(
+        string reference,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reference);
 
         return _dbContext.Transactions
             .AsNoTracking()
             .Include(t => t.LedgerEntries)
-            .FirstOrDefaultAsync(t => t.Reference == reference, cancellationToken);
+            .FirstOrDefaultAsync(
+                t => t.Reference == reference,
+                cancellationToken);
+    }
+
+    public Task<Transaction?> GetByIdForReversalAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        return _dbContext.Transactions
+            .AsTracking()
+            .Include(t => t.LedgerEntries)
+                .ThenInclude(entry => entry.Account)
+            .FirstOrDefaultAsync(
+                t => t.Id == id,
+                cancellationToken);
     }
 }
