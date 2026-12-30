@@ -1,3 +1,4 @@
+
 using System.Diagnostics;
 using CoreBankingLedger.Application.Common.Interfaces;
 using CoreBankingLedger.Application.Common.Messaging;
@@ -11,7 +12,8 @@ using CoreBankingLedger.Domain.Services;
 
 namespace CoreBankingLedger.Application.Features.Transactions.ProcessWithdrawal;
 
-public sealed class ProcessWithdrawalCommandHandler : ICommandHandler<ProcessWithdrawalCommand, TransactionDto>
+public sealed class ProcessWithdrawalCommandHandler
+    : ICommandHandler<ProcessWithdrawalCommand, TransactionDto>
 {
     private readonly IAccountRepository _accountRepository;
     private readonly ITransactionRepository _transactionRepository;
@@ -49,15 +51,22 @@ public sealed class ProcessWithdrawalCommandHandler : ICommandHandler<ProcessWit
 
         var reference = request.Reference.Trim();
 
-        var existingTransaction = await _transactionRepository.GetByReferenceAsync(reference, cancellationToken);
+        var existingTransaction = await _transactionRepository.GetByReferenceAsync(
+            reference, cancellationToken);
+
         if (existingTransaction is not null)
         {
-            var existingResult = ResolveExistingWithdrawal(existingTransaction, request, reference);
+            var existingResult = ResolveExistingWithdrawal(
+                existingTransaction, request, reference);
+
             RecordWithdrawalOutcome(
                 request.Currency,
-                existingResult.IsSuccess ? LedgerMetrics.OutcomeIdempotentReplay : LedgerMetrics.OutcomeFailed,
+                existingResult.IsSuccess
+                    ? LedgerMetrics.OutcomeIdempotentReplay
+                    : LedgerMetrics.OutcomeFailed,
                 activity,
                 existingResult.IsFailure ? existingResult.Error.Code : null);
+
             return existingResult;
         }
 
@@ -66,26 +75,22 @@ public sealed class ProcessWithdrawalCommandHandler : ICommandHandler<ProcessWit
             var result = await _unitOfWork.ExecuteInTransactionAsync<Result<TransactionDto>>(
                 async ct =>
                 {
-                    var customerAccount = await _accountRepository.GetByIdAsync(request.AccountId, ct);
+                    var customerAccount = await _accountRepository.GetByIdAsync(
+                        request.AccountId, ct);
+
                     if (customerAccount is null)
-                    {
                         return TransactionErrors.AccountNotFound(request.AccountId);
-                    }
 
                     if (customerAccount.Type != AccountType.Customer)
-                    {
-                        return TransactionErrors.InvalidAccountType(customerAccount.Id, customerAccount.Type);
-                    }
+                        return TransactionErrors.InvalidAccountType(
+                            customerAccount.Id, customerAccount.Type);
 
                     if (customerAccount.Currency != request.Currency)
-                    {
-                        return TransactionErrors.CurrencyMismatch(customerAccount.Currency, request.Currency);
-                    }
+                        return TransactionErrors.CurrencyMismatch(
+                            customerAccount.Currency, request.Currency);
 
                     if (!customerAccount.IsActive)
-                    {
                         return TransactionErrors.AccountInactive(customerAccount.Id);
-                    }
 
                     var settlementAccount = await _accountRepository.GetSystemAccountAsync(
                         AccountType.SystemSettlement,
@@ -93,26 +98,22 @@ public sealed class ProcessWithdrawalCommandHandler : ICommandHandler<ProcessWit
                         ct);
 
                     if (settlementAccount is null)
-                    {
-                        return TransactionErrors.SystemSettlementAccountNotFound(request.Currency);
-                    }
+                        return TransactionErrors.SystemSettlementAccountNotFound(
+                            request.Currency);
 
                     if (settlementAccount.Type != AccountType.SystemSettlement)
-                    {
-                        return TransactionErrors.InvalidAccountType(settlementAccount.Id, settlementAccount.Type);
-                    }
+                        return TransactionErrors.InvalidAccountType(
+                            settlementAccount.Id, settlementAccount.Type);
 
                     if (settlementAccount.Currency != request.Currency)
-                    {
-                        return TransactionErrors.CurrencyMismatch(request.Currency, settlementAccount.Currency);
-                    }
+                        return TransactionErrors.CurrencyMismatch(
+                            request.Currency, settlementAccount.Currency);
 
                     if (!settlementAccount.IsActive)
-                    {
                         return TransactionErrors.AccountInactive(settlementAccount.Id);
-                    }
 
-                    if (!customerAccount.AllowNegativeBalance && customerAccount.CurrentBalance < request.Amount)
+                    if (!customerAccount.AllowNegativeBalance &&
+                        customerAccount.CurrentBalance < request.Amount)
                     {
                         return TransactionErrors.InsufficientFunds(
                             customerAccount.Id,
@@ -142,7 +143,9 @@ public sealed class ProcessWithdrawalCommandHandler : ICommandHandler<ProcessWit
 
             RecordWithdrawalOutcome(
                 request.Currency,
-                result.IsSuccess ? LedgerMetrics.OutcomeSucceeded : LedgerMetrics.OutcomeFailed,
+                result.IsSuccess
+                    ? LedgerMetrics.OutcomeSucceeded
+                    : LedgerMetrics.OutcomeFailed,
                 activity,
                 result.IsFailure ? result.Error.Code : null);
 
@@ -150,44 +153,69 @@ public sealed class ProcessWithdrawalCommandHandler : ICommandHandler<ProcessWit
         }
         catch (ConcurrencyException ex)
         {
-            _ledgerMetrics.RecordConcurrencyConflict(LedgerMetrics.OperationWithdrawal);
+            _ledgerMetrics.RecordConcurrencyConflict(
+                LedgerMetrics.OperationWithdrawal);
+
             var conflictError = TransactionErrors.ConcurrencyConflict(ex.EntityId);
-            RecordWithdrawalOutcome(request.Currency, LedgerMetrics.OutcomeFailed, activity, conflictError.Code);
+
+            RecordWithdrawalOutcome(
+                request.Currency,
+                LedgerMetrics.OutcomeFailed,
+                activity,
+                conflictError.Code);
+
             return conflictError;
         }
         catch (DuplicateResourceException)
         {
-            var racedExisting = await _transactionRepository.GetByReferenceAsync(reference, cancellationToken);
+            var racedExisting = await _transactionRepository.GetByReferenceAsync(
+                reference, cancellationToken);
+
             if (racedExisting is not null)
             {
-                var racedResult = ResolveExistingWithdrawal(racedExisting, request, reference);
+                var racedResult = ResolveExistingWithdrawal(
+                    racedExisting, request, reference);
+
                 RecordWithdrawalOutcome(
                     request.Currency,
-                    racedResult.IsSuccess ? LedgerMetrics.OutcomeIdempotentReplay : LedgerMetrics.OutcomeFailed,
+                    racedResult.IsSuccess
+                        ? LedgerMetrics.OutcomeIdempotentReplay
+                        : LedgerMetrics.OutcomeFailed,
                     activity,
                     racedResult.IsFailure ? racedResult.Error.Code : null);
+
                 return racedResult;
             }
 
             var duplicateError = TransactionErrors.DuplicateReference(reference);
-            RecordWithdrawalOutcome(request.Currency, LedgerMetrics.OutcomeFailed, activity, duplicateError.Code);
+
+            RecordWithdrawalOutcome(
+                request.Currency,
+                LedgerMetrics.OutcomeFailed,
+                activity,
+                duplicateError.Code);
+
             return duplicateError;
         }
     }
 
-    private void RecordWithdrawalOutcome(Currency currency, string outcome, Activity? activity, string? errorCode)
+    private void RecordWithdrawalOutcome(
+        Currency currency,
+        string outcome,
+        Activity? activity,
+        string? errorCode)
     {
-        _ledgerMetrics.RecordTransaction(LedgerMetrics.TransactionTypeWithdrawal, currency, outcome);
+        _ledgerMetrics.RecordTransaction(
+            LedgerMetrics.TransactionTypeWithdrawal,
+            currency,
+            outcome);
+
         activity?.SetTag("transaction.outcome", outcome);
 
         if (outcome == LedgerMetrics.OutcomeFailed)
-        {
             activity?.SetStatus(ActivityStatusCode.Error, errorCode);
-        }
         else
-        {
             activity?.SetStatus(ActivityStatusCode.Ok);
-        }
     }
 
     private static Result<TransactionDto> ResolveExistingWithdrawal(
@@ -195,10 +223,13 @@ public sealed class ProcessWithdrawalCommandHandler : ICommandHandler<ProcessWit
         ProcessWithdrawalCommand request,
         string reference)
     {
-        var matchesRequest = existing.Type == TransactionType.Withdrawal
+        var matchesRequest =
+            existing.Type == TransactionType.Withdrawal
             && existing.Amount == request.Amount
             && existing.Currency == request.Currency
-            && existing.LedgerEntries.Any(e => e.AccountId == request.AccountId && e.Amount == -request.Amount);
+            && existing.LedgerEntries.Any(e =>
+                e.AccountId == request.AccountId &&
+                e.Amount == -request.Amount);
 
         return matchesRequest
             ? Result.Success(TransactionDto.FromEntity(existing))

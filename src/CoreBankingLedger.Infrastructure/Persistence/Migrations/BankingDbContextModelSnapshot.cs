@@ -164,6 +164,9 @@ namespace CoreBankingLedger.Infrastructure.Persistence.Migrations
                     b.Property<string>("Metadata")
                         .HasColumnType("jsonb");
 
+                    b.Property<Guid?>("OriginalTransactionId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("ProcessedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -183,6 +186,10 @@ namespace CoreBankingLedger.Infrastructure.Persistence.Migrations
                     b.HasIndex("ActorId");
 
                     b.HasIndex("CorrelationId");
+
+                    b.HasIndex("OriginalTransactionId")
+                        .IsUnique()
+                        .HasFilter("\"OriginalTransactionId\" IS NOT NULL");
 
                     b.HasIndex("ProcessedAtUtc");
 
